@@ -17,6 +17,7 @@ Thank you for your interest in contributing to tvtv2xmltv! This document provide
 
 3. **Install dependencies and pre-commit hooks**
    ```bash
+   uv venv
    uv pip install -e ".[dev]"
    uv run pre-commit install
    # or run: ./run_ci.sh --install-hooks
