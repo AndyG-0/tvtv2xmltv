@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of tvtv.us's opaque lineup IDs.
 - Raised `TVTV_DAYS` max from 8 to 14, matching Gracenote's available guide
   window (previously capped by tvtv.us).
+- **Python 3.14 or newer is now required.** Python 3.9 through 3.13 are no longer
+  supported; CI tests 3.14 and 3.15, and the Docker image uses 3.15.
 
 ### Added
 - Support for multiple lineup configurations via `TVTV_LINEUPS` (comma-separated list)
