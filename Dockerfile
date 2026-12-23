@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 LABEL org.opencontainers.image.title="gracenote2xmltv" \
       org.opencontainers.image.description="Convert Gracenote/Zap2it TV listings to XMLTV format and serve via HTTP" \
