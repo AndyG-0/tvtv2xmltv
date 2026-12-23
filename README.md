@@ -61,13 +61,15 @@ Configure the application using environment variables (`GRACENOTE_*` is preferre
 | `GRACENOTE_TIMEZONE` / `TVTV_TIMEZONE` | Timezone for guide data (see [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)) | `America/Phoenix` |
 | `GRACENOTE_LINEUPS` / `TVTV_LINEUPS` | Comma-separated list of lineup IDs, each `{zipCode}_{headendId}` (e.g., `85142_OTA,85142_AZ02490`). Each lineup will generate its own XMLTV file. | `85142_OTA` |
 | `GRACENOTE_LINEUP_ID` / `TVTV_LINEUP_ID` | (Deprecated when `*_LINEUPS` is set) Single lineup ID, `{zipCode}_{headendId}` | `85142_OTA` |
-| `GRACENOTE_DEFAULT_LINEUP` / `TVTV_DEFAULT_LINEUP` | With multiple lineups, which one is served at `/` (must be one of them). If unset, `/` shows a list until one is picked at runtime via `/list`. | `85142_OTA` |
+| `GRACENOTE_DEFAULT_LINEUP` / `TVTV_DEFAULT_LINEUP` | With multiple lineups, which one is served at `/` (must be one of them). If unset, `/` shows a list until one is picked at runtime via `/list`. | unset (`85142_OTA` in `docker-compose.yml` / `.env.example`) |
 | `GRACENOTE_DAYS` / `TVTV_DAYS` | Number of days to fetch (1-14) | `8` |
 | `GRACENOTE_UPDATE_INTERVAL` / `TVTV_UPDATE_INTERVAL` | Update interval in seconds | `3600` |
 | `GRACENOTE_PORT` / `TVTV_PORT` | HTTP server port | `8080` |
 | `GRACENOTE_HOST` / `TVTV_HOST` | HTTP server host | `0.0.0.0` |
 | `GRACENOTE_OUTPUT_FILE` / `TVTV_OUTPUT_FILE` | Output file path (used only for single lineup mode) | `xmltv.xml` |
 | `GRACENOTE_MOCK_MODE` / `TVTV_MOCK_MODE` | Use mock data instead of real API (for testing) | `false` |
+| `GRACENOTE_STREAM_BASE_URL` / `TVTV_STREAM_BASE_URL` | Optional base URL; when set, each channel gets a stream URL `{base}/auto/v{channel}` | unset |
+| `GRACENOTE_EXTERNAL_URL` / `TVTV_EXTERNAL_URL` | Public base URL used for `source-info-url` in the XMLTV output | `http://localhost:{port}` |
 
 ### Finding Your Lineup ID
 
@@ -152,7 +154,9 @@ cd tvtv2xmltv
 # Install uv (if not already installed)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Install dependencies
+# Create a virtual environment and install dependencies
+uv venv
+source .venv/bin/activate
 uv pip install -e .
 
 # Run the server
@@ -219,7 +223,8 @@ python src/main.py --mode convert --output guide.xml
 # Install uv (if not already installed)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Install development dependencies
+# Create a virtual environment and install development dependencies
+uv venv
 uv pip install -e ".[dev]"
 
 # Run tests
@@ -258,6 +263,7 @@ tvtv2xmltv/
 │       ├── __init__.py
 │       ├── config.py              # Configuration management
 │       ├── gracenote_client.py    # Gracenote grid API client
+│       ├── mock_client.py         # Fixture-backed client for mock mode
 │       ├── xmltv_generator.py     # XMLTV format generator
 │       ├── converter.py           # Main conversion logic
 │       └── server.py              # HTTP server
