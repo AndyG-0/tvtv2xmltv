@@ -2,6 +2,8 @@
 Integration tests for the converter
 """
 
+from types import SimpleNamespace
+
 import pytest
 import responses
 from tvtv2xmltv.config import Config
@@ -159,6 +161,217 @@ def test_converter_save_to_file_populates_stats(test_config, tmp_path, monkeypat
     assert stats["days"] == 1
     assert stats["programs"] == 4
     assert converter.get_stats() == converter.stats
+
+
+@pytest.fixture
+def mock_config(monkeypatch):
+    """Configuration that uses the bundled fixtures through MockTVTVClient"""
+    monkeypatch.setattr("tvtv2xmltv.mock_client.time.sleep", lambda seconds: None)
+    config = Config()
+    config.timezone = "America/Phoenix"
+    config.stream_base_url = None
+    config.external_url = "http://example.test"
+    config.lineups = ["85142_OTA"]
+    config.lineup_id = "85142_OTA"
+    config.days = 1
+    config.mock_mode = True
+    return config
+
+
+class StubClient:
+    """Minimal client returning canned lineup and grid data"""
+
+    def __init__(self, lineup, grid_by_call):
+        self.lineup = lineup
+        self.grid_by_call = list(grid_by_call)
+        self.grid_calls = []
+
+    def get_lineup_channels(self):
+        return self.lineup
+
+    def get_grid_data(self, start_time, end_time, channels):
+        self.grid_calls.append((start_time, end_time, channels))
+        return self.grid_by_call.pop(0)
+
+
+def test_convert_lineup_mock_mode_uses_fixtures(mock_config):
+    """Mock mode reads fixture files and records stats from them"""
+    converter = TVTVConverter(mock_config)
+    xml = converter.convert_lineup("85142_OTA")
+
+    assert '<channel id="2.1">' in xml
+    assert "KAET" in xml
+    assert "PBS NewsHour" in xml
+    assert 'source-info-url="http://example.test/85142_OTA.xml"' in xml
+
+    stats = converter.get_stats("85142_OTA")
+    assert stats["channels"] == 6
+    assert stats["programs"] == 2
+    assert stats["dates"] == ["2025-12-28"]
+    assert stats["date_range"] == "2025-12-28"
+    assert stats["days_requested"] == 1
+    assert stats["file_path"] is None
+    assert stats["file_size_human"] == "N/A"
+
+
+def test_convert_lineup_missing_fixture_raises(mock_config):
+    """An empty lineup response is reported as a fetch failure"""
+    converter = TVTVConverter(mock_config)
+    with pytest.raises(ValueError, match="Failed to fetch lineup data for 99999_NONE"):
+        converter.convert_lineup("99999_NONE")
+    assert converter.get_stats("99999_NONE") is None
+
+
+def test_convert_lineup_without_station_ids_raises(mock_config, monkeypatch):
+    """Lineup entries without stationId (or not dicts) are rejected"""
+    stub = StubClient([{"channelNumber": "2.1"}, "garbage", None], [])
+    monkeypatch.setattr("tvtv2xmltv.converter.MockTVTVClient", lambda lineup_id: stub)
+    converter = TVTVConverter(mock_config)
+    with pytest.raises(ValueError, match="No valid stationId"):
+        converter.convert_lineup("85142_OTA")
+    assert stub.grid_calls == []
+
+
+def test_convert_lineup_skips_empty_days_and_passes_valid_station_ids(mock_config, monkeypatch):
+    """Days with no listings are dropped; only valid stationIds are queried"""
+    lineup = [
+        {"channelNumber": "2.1", "stationId": 10212, "stationCallSign": "KAET", "logo": ""},
+        # No stationId: still listed as a channel, but never queried for grid data
+        {"channelNumber": "3.1", "stationCallSign": "KTVK", "logo": ""},
+    ]
+    day_two = [
+        [
+            {
+                "programId": "EP1",
+                "title": "Show",
+                "startTime": "2025-12-29T20:00:00.000Z",
+                "duration": 1800,
+                "runTime": 30,
+            }
+        ]
+    ]
+    stub = StubClient(lineup, [[], day_two, None])
+    monkeypatch.setattr("tvtv2xmltv.converter.MockTVTVClient", lambda lineup_id: stub)
+    mock_config.days = 3
+
+    converter = TVTVConverter(mock_config)
+    converter.convert_lineup("85142_OTA")
+
+    assert len(stub.grid_calls) == 3
+    assert all(call[2] == [10212] for call in stub.grid_calls)
+    for start_time, end_time, _ in stub.grid_calls:
+        assert start_time.endswith("T04:00:00.000Z")
+        assert end_time.endswith("T03:59:00.000Z")
+
+    stats = converter.get_stats("85142_OTA")
+    assert stats["channels"] == 2
+    assert stats["programs"] == 1
+    assert stats["days"] == 1
+    assert stats["dates"] == ["2025-12-29"]
+
+
+def test_calculate_stats_multi_day_range(mock_config):
+    """Date range spans days, using local dates rather than UTC ones"""
+    converter = TVTVConverter(mock_config)
+    listings_by_day = [
+        [
+            [
+                # 2025-12-28 06:00Z is 2025-12-27 23:00 in America/Phoenix
+                {"startTime": "2025-12-28T06:00:00Z"},
+                {"startTime": "2025-12-28T20:00:00Z"},
+                {"title": "no start time"},
+            ]
+        ],
+        # Full timestamp is invalid but the date prefix is usable
+        [[{"startTime": "2025-12-30Tnot-a-time"}]],
+    ]
+
+    stats = converter._calculate_stats("L1", [{"stationId": 1}], listings_by_day)
+
+    assert stats["programs"] == 4
+    assert stats["channels"] == 1
+    assert stats["dates"] == ["2025-12-27", "2025-12-28", "2025-12-30"]
+    assert stats["days"] == 3
+    assert stats["start_date"] == "2025-12-27"
+    assert stats["end_date"] == "2025-12-30"
+    assert stats["date_range"] == "2025-12-27 to 2025-12-30"
+
+
+def test_calculate_stats_tolerates_unparseable_start_time(mock_config):
+    """A start time with no usable date neither raises nor hides valid dates"""
+    converter = TVTVConverter(mock_config)
+    listings_by_day = [[[{"startTime": "2025-12-28T20:00:00Z"}, {"startTime": "garbage-value"}]]]
+
+    stats = converter._calculate_stats("L1", [{"stationId": 1}], listings_by_day)
+
+    # How the bad value itself is reported is deliberately not asserted
+    assert stats["programs"] == 2
+    assert "2025-12-28" in stats["dates"]
+
+
+def test_calculate_stats_no_listings(mock_config):
+    """No listings and no lineup gives empty stats with N/A range"""
+    converter = TVTVConverter(mock_config)
+    stats = converter._calculate_stats("L1", None, [])
+    assert stats["channels"] == 0
+    assert stats["programs"] == 0
+    assert stats["days"] == 0
+    assert stats["start_date"] is None
+    assert stats["end_date"] is None
+    assert stats["date_range"] == "N/A"
+    assert stats["dates"] == []
+
+
+def test_convert_multiple_lineups_waits_between_lineups(mock_config, monkeypatch):
+    """A delay is inserted between lineups but not before the first one"""
+    sleeps = []
+    # Replace only the converter's reference to the time module, so the
+    # mock client's simulated network delays are not recorded here.
+    monkeypatch.setattr("tvtv2xmltv.converter.time", SimpleNamespace(sleep=sleeps.append))
+    mock_config.lineups = ["85142_OTA", "85142_AZ02490"]
+
+    converter = TVTVConverter(mock_config)
+    results = converter.convert()
+
+    assert list(results) == ["85142_OTA", "85142_AZ02490"]
+    assert sleeps == [3]
+    assert converter.get_stats("85142_AZ02490")["channels"] == 4
+    assert set(converter.get_stats()) == {"85142_OTA", "85142_AZ02490"}
+
+
+def test_save_to_file_multiple_lineups_writes_one_file_each(mock_config, monkeypatch, tmp_path):
+    """With several lineups, each is written to <lineup_id>.xml in the cwd"""
+    monkeypatch.setattr("tvtv2xmltv.converter.time.sleep", lambda seconds: None)
+    monkeypatch.chdir(tmp_path)
+    mock_config.lineups = ["85142_OTA", "85142_AZ02490"]
+
+    converter = TVTVConverter(mock_config)
+    saved = converter.save_to_file("ignored.xml")
+
+    expected = [str(tmp_path / "85142_OTA.xml"), str(tmp_path / "85142_AZ02490.xml")]
+    assert saved == expected
+    assert not (tmp_path / "ignored.xml").exists()
+    for lineup_id, path in zip(mock_config.lineups, expected):
+        content = (tmp_path / f"{lineup_id}.xml").read_bytes()
+        assert content.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
+        assert f'source-info-url="http://example.test/{lineup_id}.xml"'.encode() in content
+        stats = converter.get_stats(lineup_id)
+        assert stats["file_path"] == path
+        assert stats["file_size_bytes"] == len(content)
+        assert stats["file_size_human"].endswith("KB")
+
+
+def test_save_to_file_single_lineup_defaults_to_config_output(mock_config, monkeypatch, tmp_path):
+    """Without a filename, a single lineup is saved to config.output_file"""
+    monkeypatch.chdir(tmp_path)
+    mock_config.output_file = "guide.xml"
+
+    converter = TVTVConverter(mock_config)
+    saved = converter.save_to_file()
+
+    assert saved == [str(tmp_path / "guide.xml")]
+    assert (tmp_path / "guide.xml").exists()
+    assert converter.get_stats("85142_OTA")["file_path"] == str(tmp_path / "guide.xml")
 
 
 def test_format_file_size():
