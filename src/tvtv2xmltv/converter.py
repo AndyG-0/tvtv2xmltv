@@ -67,20 +67,13 @@ class TVTVConverter:
                             dt_local = dt.astimezone(self.generator.tz)
                             dates_covered.add(dt_local.date())
                         except Exception:  # pylint: disable=broad-except
-                            date_str = start_time[:10]
                             try:
-                                dates_covered.add(datetime.fromisoformat(date_str).date())
-                            except Exception:
-                                dates_covered.add(date_str)
+                                dates_covered.add(datetime.fromisoformat(start_time[:10]).date())
+                            except ValueError:
+                                # No usable date: count the program, but not a day
+                                continue
 
-        # Sort dates
-        sorted_dates = []
-        for d in dates_covered:
-            if hasattr(d, "isoformat"):
-                sorted_dates.append(d.isoformat())
-            else:
-                sorted_dates.append(str(d))
-        sorted_dates.sort()
+        sorted_dates = [d.isoformat() for d in sorted(dates_covered)]
 
         days_available = len(sorted_dates)
         start_date = sorted_dates[0] if sorted_dates else None

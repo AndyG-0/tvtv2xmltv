@@ -297,16 +297,29 @@ def test_calculate_stats_multi_day_range(mock_config):
     assert stats["date_range"] == "2025-12-27 to 2025-12-30"
 
 
-def test_calculate_stats_tolerates_unparseable_start_time(mock_config):
-    """A start time with no usable date neither raises nor hides valid dates"""
+def test_calculate_stats_skips_unparseable_start_time(mock_config):
+    """A start time with no usable date counts as a program but not as a day"""
     converter = TVTVConverter(mock_config)
     listings_by_day = [[[{"startTime": "2025-12-28T20:00:00Z"}, {"startTime": "garbage-value"}]]]
 
     stats = converter._calculate_stats("L1", [{"stationId": 1}], listings_by_day)
 
-    # How the bad value itself is reported is deliberately not asserted
     assert stats["programs"] == 2
-    assert "2025-12-28" in stats["dates"]
+    assert stats["dates"] == ["2025-12-28"]
+    assert stats["days"] == 1
+    assert stats["end_date"] == "2025-12-28"
+    assert stats["date_range"] == "2025-12-28"
+
+
+def test_calculate_stats_only_unparseable_start_times(mock_config):
+    """With no usable dates at all, the range is N/A"""
+    converter = TVTVConverter(mock_config)
+    stats = converter._calculate_stats("L1", [{"stationId": 1}], [[[{"startTime": "garbage"}]]])
+
+    assert stats["programs"] == 1
+    assert stats["days"] == 0
+    assert stats["dates"] == []
+    assert stats["date_range"] == "N/A"
 
 
 def test_calculate_stats_no_listings(mock_config):

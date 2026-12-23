@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Python 3.14 or newer is now required.** Python 3.9 through 3.13 are no longer
   supported; CI tests 3.14 and 3.15, and the Docker image uses 3.15.
 
+### Fixed
+- Feed statistics no longer count a program's unparseable start time as a day of
+  guide data or show it in the date range.
+
 ### Added
 - Support for multiple lineup configurations via `TVTV_LINEUPS` (comma-separated list)
 - Each lineup now generates its own separate XMLTV file
