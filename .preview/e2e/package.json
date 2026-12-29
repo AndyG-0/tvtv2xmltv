@@ -1,0 +1,12 @@
+{
+  "name": "tvtv2xmltv-preview-e2e",
+  "private": true,
+  "description": "Smoke tests run against a PR's demo preview copy and in CI (see CONTRIBUTING.md, Preview copies).",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
