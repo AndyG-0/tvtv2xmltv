@@ -274,9 +274,18 @@ tvtv2xmltv/
 │   ├── test_converter.py
 │   └── test_server.py
 ├── .github/
+│   ├── dependabot.yml             # Weekly dependency updates
+│   ├── release.yml                # Release notes sections
 │   └── workflows/
-│       ├── ci.yml                 # CI/CD pipeline
-│       └── docker.yml             # Docker build
+│       ├── ci.yml                 # Lint, tests, security scan
+│       ├── e2e.yml                # Preview smoke tests on PRs
+│       ├── edge.yml               # Push to main: image :edge and tag edge
+│       └── promote.yml            # Promote edge to test/stable
+├── .preview/                      # Preview contract and Playwright smoke tests
+├── scripts/
+│   └── release.sh                 # Promotion (run by promote.yml)
+├── ARCHITECTURE.md
+├── CLAUDE.md
 ├── Dockerfile
 ├── docker-compose.yml
 ├── podman-compose.yml
@@ -331,6 +340,15 @@ If the XMLTV file is empty:
 
 ### Docker/Podman Issues
 
+**"Permission denied" writing `/data/xmltv.xml` after an upgrade:** the image runs as an unprivileged user
+(`app`, uid 10001) since this release. A data volume created by an older image belongs to root, so give it to that
+user once, then restart:
+
+```bash
+docker-compose run --rm --user root gracenote2xmltv chown -R app:app /data
+# Podman: podman-compose run --rm --user root gracenote2xmltv chown -R app:app /data
+```
+
 **Using Docker:**
 
 ```bash
@@ -359,28 +377,28 @@ podman-compose up -d --build
 
 ## Releasing
 
-Releases and container image builds are automated via **GitHub Actions** (`.github/workflows/docker.yml`).
+Images are published to GitHub Container Registry as `ghcr.io/andyg-0/tvtv2xmltv` (linux/amd64) through three
+channels. A channel is a git tag and an image tag with the same name:
 
-To initiate a release, use the included [`release.sh`](release.sh) script, which runs local quality checks, synchronizes versions across project files, creates an annotated Git tag (`vX.Y.Z`), and pushes to GitHub. Pushing the tag triggers GitHub Actions to build multi-arch container images (`linux/amd64`, `linux/arm64`) and publish them to GitHub Container Registry (GHCR):
+| Channel | Moves when | Image tags |
+|---------|------------|------------|
+| `edge` | every merge to `main` (`.github/workflows/edge.yml`, after the unit tests pass) | `:edge`, `:sha-<12 hex>` |
+| `test` | someone promotes `edge` | `:test`, `:X.Y.Z-rc.N` |
+| `stable` | someone promotes `test` | `:stable`, `:X.Y.Z`, `:latest` |
+
+Promotion never rebuilds: it retags the image that already ran on edge and creates a GitHub release with notes
+generated from the merged PRs (sorted by `.github/release.yml`). Run it from the Actions tab ("Promote", then
+"Run workflow"), or:
 
 ```bash
-# Preview release actions without making changes
-./release.sh --dry-run
-
-# Release with a patch version bump (e.g. 2.0.0 -> 2.0.1)
-./release.sh --patch
-
-# Release with a minor version bump (e.g. 2.0.0 -> 2.1.0)
-./release.sh --minor
-
-# Release a specific version
-./release.sh 2.1.0
-
-# Release and watch the triggered GitHub Actions workflow live
-./release.sh 2.1.0 --watch
+gh workflow run promote.yml -f channel=test     # edge -> test, a vX.Y.Z-rc.N pre-release
+gh workflow run promote.yml -f channel=stable   # test -> stable, a vX.Y.Z release
+gh workflow run promote.yml -f channel=stable -f version=5.0.0   # choose the version yourself
 ```
 
-See `./release.sh --help` for all available options.
+The version bump comes from the labels of the PRs merged since the last release: `breaking` is a major bump,
+`feature` or `enhancement` a minor one, anything else a patch. `scripts/release.sh <test|stable> --dry-run` shows
+what a promotion would do.
 
 ## Contributing
 
