@@ -55,7 +55,8 @@ src/main.py ──> Config (config.py)
 ## Why it is built this way
 
 - **Refresh before serving.** `run()` does a full refresh before Flask starts, so the first request (and the
-  container health check) only succeeds once the files exist.
+  container health check) waits for that refresh. If it fails, Flask still starts and the feeds answer 503 until a
+  later refresh works (see Known issues).
 - **A failed refresh keeps the old files.** `_update_xmltv` catches every exception and logs it, so an API outage
   leaves the last good guide in place instead of an empty one.
 - **XMLTV as strings, not an XML library.** The generator builds lines with `xml.sax.saxutils.escape`; the format

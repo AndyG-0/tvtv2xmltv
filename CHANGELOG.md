@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must be handed to that user once: `docker-compose run --rm --user root gracenote2xmltv chown -R app:app /data`.
 - Base images in the Dockerfile are pinned by digest (`python:3.15-slim`, `ghcr.io/astral-sh/uv:0.14.0`).
 - **New release channels.** Every merge to `main` publishes `ghcr.io/andyg-0/tvtv2xmltv:edge` and `:sha-<commit>`
-  (linux/amd64). `:latest` and version tags now move only when `edge` is promoted to `stable` with the "Promote"
-  workflow, which also writes the GitHub release notes. The root `release.sh` and `docker.yml` workflow are gone,
+  (linux/amd64). Other image tags move only through the "Promote" workflow, which also writes the GitHub release
+  notes: `:test` and `:X.Y.Z-rc.N` when `edge` is promoted to `test`; `:stable`, `:X.Y.Z` and `:latest` when `test`
+  is promoted to `stable`. The root `release.sh` and `docker.yml` workflow are gone,
   and images are no longer built for linux/arm64.
 
 ### Added
