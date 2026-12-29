@@ -1,4 +1,5 @@
-FROM python:3.15-slim
+# Base images are pinned by digest (tag kept for readability); Dependabot's docker ecosystem keeps them current.
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 LABEL org.opencontainers.image.title="gracenote2xmltv" \
       org.opencontainers.image.description="Convert Gracenote/Zap2it TV listings to XMLTV format and serve via HTTP" \
@@ -8,7 +9,7 @@ LABEL org.opencontainers.image.title="gracenote2xmltv" \
 WORKDIR /app
 
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 
 # Copy project files
 COPY pyproject.toml .
@@ -18,8 +19,12 @@ COPY tests/fixtures/ ./tests/fixtures/
 # Install dependencies using uv (without the package itself)
 RUN uv pip install --system --no-cache requests flask python-dateutil pytz
 
-# Create directory for output files
-RUN mkdir -p /data
+# Run as an unprivileged user. It owns /data (single-lineup output and the persisted default lineup) and /app,
+# because multi-lineup mode writes <lineup>.xml to the working directory (converter.save_to_file).
+RUN useradd --system --uid 10001 --user-group --home-dir /app --no-create-home app \
+    && mkdir -p /data \
+    && chown app:app /app /data
+USER app
 
 # Expose port
 EXPOSE 8080
