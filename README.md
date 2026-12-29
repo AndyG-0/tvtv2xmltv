@@ -377,7 +377,7 @@ podman-compose up -d --build
 
 ## Releasing
 
-Images are published to GitHub Container Registry as `ghcr.io/andyg-0/tvtv2xmltv` (linux/amd64) through three
+Images are published to GitHub Container Registry as `ghcr.io/andyg-0/tvtv2xmltv` (linux/amd64 and linux/arm64) through three
 channels. A channel is a git tag and an image tag with the same name:
 
 | Channel | Moves when | Image tags |

@@ -47,3 +47,17 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down --volumes
+
+  # edge.yml also publishes linux/arm64, built natively on GitHub's arm runner. Build and import-check it here too, so
+  # an arm-only break shows on the PR instead of holding up the edge release after the merge.
+  build-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image for linux/arm64
+        run: docker build --platform linux/arm64 --tag tvtv2xmltv:arm64 .
+
+      - name: Image smoke test
+        run: docker run --rm tvtv2xmltv:arm64 python -c "import tvtv2xmltv; print(tvtv2xmltv.__version__)"

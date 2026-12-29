@@ -1,7 +1,7 @@
 # Edge channel: the `release` item in claude-queue's STANDARDS.md (from its docs/templates/edge-release.yml).
 #
-# Every push to main runs the unit tests, then builds the app image and pushes ghcr.io/<owner>/tvtv2xmltv:edge and
-# :sha-<commit>, and last moves the git tag `edge` to the commit. The server's edge copy pulls `:edge` within minutes
+# Every push to main runs the unit tests, then builds the app image for linux/amd64 and linux/arm64 (each on a native
+# runner) and pushes the multi-arch ghcr.io/<owner>/tvtv2xmltv:edge and :sha-<commit>, and last moves the git tag `edge` to the commit. The server's edge copy pulls `:edge` within minutes
 # and goes back to the last good image if the new one fails its health check.
 # `test` and `stable` are never built here: .github/workflows/promote.yml promotes the `:sha-<commit>` image and the
 # commit tagged `edge`, without a rebuild. The image name is also in .preview/preview.toml's [edge] table.
@@ -37,19 +37,25 @@ jobs:
           .venv/bin/black --check src/ tests/
           .venv/bin/pytest tests/ -q -o pythonpath=src
 
-  publish:
+  # Each architecture is built natively on its own GitHub-hosted runner (no QEMU emulation, no extra actions) and
+  # pushed as :sha-<12>-<arch>. The `publish` job then joins them into one multi-arch :sha-<12> and :edge, so
+  # promote.yml's `imagetools create` retags both architectures together.
+  build:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: true
       matrix:
+        image: [tvtv2xmltv]       # ghcr.io/<owner>/tvtv2xmltv, the image name docker.yml used to publish
+        arch: [amd64, arm64]
         include:
-          - image: tvtv2xmltv     # ghcr.io/<owner>/tvtv2xmltv, the image name docker.yml used to publish
-            context: .
-            dockerfile: Dockerfile
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
@@ -61,16 +67,40 @@ jobs:
       - name: Build and push
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
-          CONTEXT: ${{ matrix.context }}
-          DOCKERFILE: ${{ matrix.dockerfile }}
+          ARCH: ${{ matrix.arch }}
         run: |
           image="${IMAGE,,}"
-          docker buildx build --push --platform linux/amd64 \
-            --file "$DOCKERFILE" \
-            --tag "$image:edge" --tag "$image:sha-${GITHUB_SHA::12}" \
+          docker buildx build --push --platform "linux/$ARCH" \
+            --file Dockerfile \
+            --tag "$image:sha-${GITHUB_SHA::12}-$ARCH" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            "$CONTEXT"
+            .
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [tvtv2xmltv]
+    steps:
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Join the architectures into :sha-<12> and :edge
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+        run: |
+          image="${IMAGE,,}"
+          sha="sha-${GITHUB_SHA::12}"
+          docker buildx imagetools create --tag "$image:$sha" --tag "$image:edge" \
+            "$image:$sha-amd64" "$image:$sha-arm64"
+          docker buildx imagetools inspect "$image:$sha"
 
   tag-edge:
     needs: publish

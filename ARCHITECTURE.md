@@ -68,7 +68,9 @@ src/main.py ──> Config (config.py)
 ## Delivery
 
 - Every push to `main` runs `.github/workflows/edge.yml`: unit tests, then the image
-  `ghcr.io/andyg-0/tvtv2xmltv:edge` and `:sha-<12 hex>` (linux/amd64), then the git tag `edge`.
+  `ghcr.io/andyg-0/tvtv2xmltv:edge` and `:sha-<12 hex>`, then the git tag `edge`. Each architecture (linux/amd64, linux/arm64) is built on its
+  own native runner and pushed as `:sha-<12 hex>-<arch>`; a last step joins them into the multi-arch tags, which
+  promotion retags as they are.
 - `.github/workflows/promote.yml` runs `scripts/release.sh` to promote `edge` to `test` (`vX.Y.Z-rc.N`) and `test`
   to `stable` (`vX.Y.Z`, also `:latest`) by retagging the same image, with release notes grouped by
   `.github/release.yml`.
@@ -84,4 +86,5 @@ src/main.py ──> Config (config.py)
 - `/update` accepts GET and has no authentication, so anyone who can reach the port can trigger API fetches.
 - The dashboard HTML, CSS and JS live in one large f-string in `server.py`.
 - `pyproject.toml`'s version is not tied to the release tags.
-- Images are built for linux/amd64 only; the old `docker.yml` also built linux/arm64.
+- On PRs only the amd64 image runs the e2e suite (`e2e.yml`); the arm64 image is only built and import-checked
+  before it is published.
