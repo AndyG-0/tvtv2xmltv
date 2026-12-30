@@ -22,7 +22,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The same checks as ci.yml. uv comes from PyPI and installs Python 3.14 itself, so this needs no
       # setup-python or setup-uv action.
       - name: Install uv and the project
@@ -57,7 +57,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Log in to ghcr.io
         env:
@@ -108,7 +108,7 @@ jobs:
     permissions:
       contents: write   # move the `edge` tag
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Move the edge tag
         run: |
           git tag -f edge "$GITHUB_SHA"
