@@ -1,0 +1,29 @@
+# Preview contract for claude-queue: how a PR branch is started as a throwaway review copy on the homelab server.
+# The runner builds and starts .preview/compose.yaml, publishes each [expose.*] port on the server, waits for every
+# health_path to answer 2xx, and links the `entry` service from the PR.
+# Check it with claude-queue's scripts/preview-lint.py. See "Preview copies" in CONTRIBUTING.md.
+#
+# Demo only: the app runs in its mock mode (GRACENOTE_MOCK_MODE), reading the guide fixtures that ship in the image
+# (tests/fixtures/). Nothing calls the Gracenote API, and there are no secrets. A preview has no internet access,
+# so there is no live profile: compose.yaml runs mock mode whatever PREVIEW_PROFILE is.
+#
+# No `seed`: there is no database. The server builds every lineup's XMLTV from the fixtures before it answers its
+# health check, so the data is there as soon as the preview is up.
+
+entry = "app"
+startup_timeout_s = 300        # a cold build on an N100: the python image and the pip install
+login = "No login: the dashboard is at /list (fake guide data from tests/fixtures)"
+
+# Playwright smoke tests (.preview/e2e), run after startup on the demo profile. The same suite runs on every PR in
+# GitHub Actions (.github/workflows/e2e.yml).
+e2e = "e2e: npx playwright test"
+e2e_timeout_s = 300
+
+[expose.app]
+port = 8080
+health_path = "/health"
+
+# The images .github/workflows/edge.yml pushes (`:edge`, `:sha-<commit>`) for each service compose.yaml builds.
+# The server's edge copy runs them with compose.yaml; scripts/release.sh retags them for test and stable.
+[edge]
+app = "ghcr.io/andyg-0/tvtv2xmltv"

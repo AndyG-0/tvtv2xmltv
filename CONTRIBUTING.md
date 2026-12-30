@@ -93,22 +93,35 @@ PYTHONPATH=src uv run pytest tests/ --cov=tvtv2xmltv --cov-report=term
 
 ## Release Process
 
-Container image builds and releases are automated via GitHub Actions (`.github/workflows/docker.yml`).
+Every merge to `main` is released to the `edge` channel by `.github/workflows/edge.yml` (unit tests, then the image
+`ghcr.io/andyg-0/tvtv2xmltv:edge` and `:sha-<commit>`, then the git tag `edge`). Maintainers promote it with the
+"Promote" workflow (`.github/workflows/promote.yml`, which runs `scripts/release.sh`): `edge` to `test`, then
+`test` to `stable`. Promotion retags the edge image, never rebuilds it. See "Releasing" in the README.
 
-Maintainers can release new versions using `release.sh`, which runs pre-release quality checks, synchronizes versions across project files, creates an annotated Git tag (`vX.Y.Z`), and pushes to GitHub to trigger the Actions build and publishing pipeline:
+Label every PR so the version bump and release notes come out right: `breaking` (major), `feature` or
+`enhancement` (minor), `bug`/`fix`/`security`, `dependencies`, `standards`/`maintenance`/`ci`/`docs` (patch).
+`skip-changelog` leaves a PR out of the notes.
+
+## Preview copies
+
+`.preview/` is the contract the claude-queue runner uses to start a PR as a throwaway preview: `preview.toml` says
+which service to link and how to check its health, and `compose.yaml` runs the app image in mock mode with the
+two fixture lineups (no network, no secrets). `.preview/e2e/` is a Playwright smoke suite (dashboard, feeds,
+Reload). It runs after each preview starts and, through `.github/workflows/e2e.yml`, on every PR.
+
+To run the suite yourself (Docker with Compose v2):
 
 ```bash
-# Dry run preview
-./release.sh --dry-run
-
-# Release patch / minor / major bump
-./release.sh --patch
-./release.sh --minor
-./release.sh --major
-
-# Release explicit version and watch GitHub Actions workflow live
-./release.sh 2.1.0 --watch
+export PREVIEW_ID=local PREVIEW_PROFILE=demo PREVIEW_URL_APP=http://app:8080
+docker compose -f .preview/compose.yaml --profile e2e build
+docker compose -f .preview/compose.yaml up -d --wait app
+docker compose -f .preview/compose.yaml run --rm --no-deps e2e
+docker compose -f .preview/compose.yaml down --volumes
 ```
+
+A change to the dashboard or the fixtures updates `.preview/e2e/tests/` in the same PR. The tests run on data that
+persists between deploys, so they must not change what `/` serves (no "Set as default"). Keep `@playwright/test`
+and the `mcr.microsoft.com/playwright` image on the same version (1.63.0).
 
 ## Reporting Bugs
 

@@ -1,0 +1,50 @@
+# Preview stack for claude-queue: the image docker-compose.yml builds, minus everything a throwaway review copy must
+# not have. No published ports (the runner publishes the [expose.*] ports in preview.toml), no host paths (a named
+# volume only, deleted on teardown), no .env. Settings come from the environment below, at run time, so the edge
+# copy can run the released image with this same file.
+#
+# The app always runs in mock mode with two fixture lineups, so the dashboard shows both and nothing reaches the
+# Gracenote API. GRACENOTE_DEFAULT_LINEUP stays unset, so "/" shows the dashboard until someone picks a default.
+# The runner sets PREVIEW_ID, PREVIEW_PROFILE and PREVIEW_URL_<SERVICE>; no other variables are allowed.
+# Keep it in step with docker-compose.yml when the service, its env vars or its health check change.
+x-podman:
+  in_pod: false
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      - GRACENOTE_MOCK_MODE=true
+      - GRACENOTE_LINEUPS=85142_OTA,85142_AZ02490
+      - GRACENOTE_TIMEZONE=America/Phoenix
+      - GRACENOTE_DAYS=1
+      - GRACENOTE_UPDATE_INTERVAL=3600
+      - GRACENOTE_PORT=8080
+      - GRACENOTE_HOST=0.0.0.0
+      - GRACENOTE_OUTPUT_FILE=/data/xmltv.xml
+      - GRACENOTE_EXTERNAL_URL=${PREVIEW_URL_APP}
+      - PREVIEW_PROFILE=${PREVIEW_PROFILE}
+    volumes:
+      - app-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # The e2e smoke suite (preview.toml `e2e`): never started by `up`; the runner runs it once after startup with
+  # `compose run --rm --no-deps`, and it reaches the app the way a browser does, at the published URL.
+  e2e:
+    profiles: ["e2e"]
+    build:
+      context: ./e2e
+    user: pwuser
+    init: true
+    environment:
+      - BASE_URL=${PREVIEW_URL_APP}
+
+volumes:
+  app-data:

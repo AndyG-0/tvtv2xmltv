@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The Docker image runs as an unprivileged user** (`app`, uid 10001). A `/data` volume created by an older image
+  must be handed to that user once: `docker-compose run --rm --user root gracenote2xmltv chown -R app:app /data`.
+- Base images in the Dockerfile are pinned by digest (`python:3.15-slim`, `ghcr.io/astral-sh/uv:0.14.0`).
+- **New release channels.** Every merge to `main` publishes `ghcr.io/andyg-0/tvtv2xmltv:edge` and `:sha-<commit>`
+  (linux/amd64). Other image tags move only through the "Promote" workflow, which also writes the GitHub release
+  notes: `:test` and `:vX.Y.Z-rc.N` when `edge` is promoted to `test`; `:stable`, `:X.Y.Z` and `:latest` when `test`
+  is promoted to `stable`. The root `release.sh` and `docker.yml` workflow are gone.
+
+### Added
+- `CLAUDE.md`, `ARCHITECTURE.md`, Dependabot config, release-notes config (`.github/release.yml`).
+- `.preview/` contract with a Playwright smoke suite, also run on every PR (`.github/workflows/e2e.yml`).
+
 ## [4.0.0] - 2026-12-23
 
 ### Changed

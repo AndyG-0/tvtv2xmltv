@@ -1,0 +1,38 @@
+# Weekly dependency updates, minor and patch grouped into one PR per ecosystem. A release waits 7 days
+# (cooldown) before it is proposed; security updates are not delayed.
+#
+# Not listed on purpose: .preview/e2e (its npm package and Docker image). The preview server shares one Playwright
+# image, so @playwright/test and mcr.microsoft.com/playwright stay pinned to the same version and move by hand.
+version: 2
+updates:
+  # pyproject.toml (there is no lock file, so "pip" rather than "uv").
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      pip-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # Dockerfile: the python base image and the uv image, both pinned by digest.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-patch:
+        update-types: ["minor", "patch"]

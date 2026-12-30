@@ -1,0 +1,63 @@
+# E2E: the preview's Playwright smoke suite (.preview/e2e) on every PR, on GitHub's runners, so PRs don't wait for a
+# preview to merge. It builds and starts .preview/compose.yaml exactly as the preview server does (demo profile, mock
+# mode), then runs the suite inside the compose network. This is the merge gate named `e2e_ci` in claude-queue's
+# repos.toml. It also replaces the image build check docker.yml used to do on PRs.
+name: E2E
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: .preview/compose.yaml
+      COMPOSE_PROFILES: e2e
+      PREVIEW_ID: ci
+      PREVIEW_PROFILE: demo
+      PREVIEW_URL_APP: http://app:8080   # the suite runs in the compose network, next to the app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the app and e2e images
+        run: docker compose build
+
+      - name: Start the app and wait for its health check
+        run: docker compose up --detach --wait --wait-timeout 180 app
+
+      - name: Image smoke test
+        run: docker compose exec -T app python -c "import tvtv2xmltv; print(tvtv2xmltv.__version__)"
+
+      - name: Playwright smoke suite
+        run: docker compose run --rm --no-deps e2e
+
+      - name: App logs
+        if: always()
+        run: docker compose logs app
+
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes
+
+  # edge.yml also publishes linux/arm64, built natively on GitHub's arm runner. Build and import-check it here too, so
+  # an arm-only break shows on the PR instead of holding up the edge release after the merge.
+  build-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image for linux/arm64
+        run: docker build --platform linux/arm64 --tag tvtv2xmltv:arm64 .
+
+      - name: Image smoke test
+        run: docker run --rm tvtv2xmltv:arm64 python -c "import tvtv2xmltv; print(tvtv2xmltv.__version__)"
