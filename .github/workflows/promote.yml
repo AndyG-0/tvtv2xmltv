@@ -44,7 +44,7 @@ jobs:
       contents: write   # the release, its tag and the moved channel tag
       packages: write   # retag the images on ghcr.io
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # every tag and commit, for the version and the release notes
 

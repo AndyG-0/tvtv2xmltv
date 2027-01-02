@@ -26,7 +26,7 @@ jobs:
       PREVIEW_PROFILE: demo
       PREVIEW_URL_APP: http://app:8080   # the suite runs in the compose network, next to the app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the app and e2e images
         run: docker compose build
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the image for linux/arm64
         run: docker build --platform linux/arm64 --tag tvtv2xmltv:arm64 .
