@@ -95,21 +95,6 @@ def test_health_endpoint_single_lineup_existing_file_before_update(test_config, 
     assert response.get_json()["files_exist"] is True
 
 
-def test_health_endpoint_multi_lineup_before_update(multi_lineup_config, tmp_path, monkeypatch):
-    """Multi-lineup /health should check <lineup_id>.xml, not output_file, before first update"""
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "xmltv.xml").write_text("<?xml version='1.0'?><tv></tv>", encoding="utf-8")
-
-    server = XMLTVServer(multi_lineup_config)
-    client = server.app.test_client()
-
-    assert client.get("/health").get_json()["files_exist"] is False
-
-    (tmp_path / "USA-ONE.xml").write_text("<?xml version='1.0'?><tv></tv>", encoding="utf-8")
-    (tmp_path / "USA-TWO.xml").write_text("<?xml version='1.0'?><tv></tv>", encoding="utf-8")
-    assert client.get("/health").get_json()["files_exist"] is True
-
-
 def test_stats_endpoint(multi_lineup_config):
     """Test /stats endpoint returns feed statistics"""
     server = XMLTVServer(multi_lineup_config)
@@ -375,3 +360,53 @@ def test_update_xmltv_logging_with_stats(test_config, monkeypatch, capsys):
     assert "5 days of guide" in captured.out
     assert "200 programs" in captured.out
     assert server.converter.stats[test_config.lineups[0]]["last_refreshed"] is not None
+
+
+def test_health_and_serve_single_lineup_use_output_file(test_config, monkeypatch, tmp_path):
+    """Before first update, /health and / use config.output_file, not <lineup>.xml in cwd"""
+    out_file = tmp_path / "data" / "xmltv.xml"
+    out_file.parent.mkdir()
+    cwd_dir = tmp_path / "cwd"
+    cwd_dir.mkdir()
+    monkeypatch.chdir(cwd_dir)
+
+    test_config.output_file = str(out_file)
+    server = XMLTVServer(test_config)
+    client = server.app.test_client()
+
+    # A stray <lineup>.xml in cwd must not satisfy /health
+    (cwd_dir / f"{test_config.lineups[0]}.xml").write_text("<tv/>", encoding="utf-8")
+    assert client.get("/health").get_json()["files_exist"] is False
+
+    out_file.write_text("<?xml version='1.0'?><tv></tv>", encoding="utf-8")
+    assert client.get("/health").get_json()["files_exist"] is True
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers.get("Content-Type", "").startswith("application/xml")
+
+
+def test_health_and_serve_multi_lineup_use_output_dir(multi_lineup_config, monkeypatch, tmp_path):
+    """Before first update, /health and /<id>.xml check output_file's directory, not cwd"""
+    out_dir = tmp_path / "data"
+    out_dir.mkdir()
+    cwd_dir = tmp_path / "cwd"
+    cwd_dir.mkdir()
+    monkeypatch.chdir(cwd_dir)
+
+    multi_lineup_config.output_file = str(out_dir / "xmltv.xml")
+    server = XMLTVServer(multi_lineup_config)
+    client = server.app.test_client()
+
+    # Files only in cwd must not satisfy /health or /<id>.xml
+    for lid in multi_lineup_config.lineups:
+        (cwd_dir / f"{lid}.xml").write_text("<tv/>", encoding="utf-8")
+    assert client.get("/health").get_json()["files_exist"] is False
+    assert client.get("/USA-ONE.xml").status_code == 503
+
+    # Files in output_dir satisfy both /health and /<id>.xml
+    for lid in multi_lineup_config.lineups:
+        (out_dir / f"{lid}.xml").write_text("<?xml version='1.0'?><tv></tv>", encoding="utf-8")
+    assert client.get("/health").get_json()["files_exist"] is True
+    response = client.get("/USA-ONE.xml")
+    assert response.status_code == 200
+    assert response.headers.get("Content-Type", "").startswith("application/xml")

@@ -65,12 +65,10 @@ class XMLTVServer:
         return self.config.default_lineup or self.runtime_default_lineup
 
     def _lineup_filename(self, lineup_id):
-        """Return the XMLTV filename for a lineup, guessing from config before the first update"""
-        # Before the first update populates `lineup_files`, guess the filename the
-        # converter would use: `output_file` in single-lineup mode, `<id>.xml` in
-        # multi-lineup mode (see converter.py's save_to_file()).
-        guessed = self.config.output_file if len(self.config.lineups) == 1 else f"{lineup_id}.xml"
-        return self.lineup_files.get(lineup_id, guessed)
+        """Return the XMLTV filename for a lineup, even before the first update"""
+        # Before the first update populates `lineup_files`, use the path the
+        # converter writes to (see converter.py's lineup_output_path()).
+        return self.lineup_files.get(lineup_id, self.converter.lineup_output_path(lineup_id))
 
     def _serve_lineup_file(self, lineup_id):
         """Serve a single lineup's XMLTV file inline, or a 503 if not yet generated"""
