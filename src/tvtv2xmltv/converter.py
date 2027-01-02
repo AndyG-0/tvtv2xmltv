@@ -194,12 +194,23 @@ class TVTVConverter:
             results[lineup_id] = self.convert_lineup(lineup_id)
         return results
 
+    def lineup_output_path(self, lineup_id):
+        """Return the absolute output path for a lineup's XMLTV file.
+
+        Single-lineup mode uses config.output_file; multi-lineup mode places
+        {lineup_id}.xml in the same directory as config.output_file.
+        """
+        if len(self.config.lineups) == 1:
+            return os.path.abspath(self.config.output_file)
+        output_dir = os.path.dirname(os.path.abspath(self.config.output_file)) or "."
+        return os.path.join(output_dir, f"{lineup_id}.xml")
+
     def save_to_file(self, filename=None):
         """
         Convert and save XMLTV data to file(s).
 
         For single lineup: saves to filename or config.output_file
-        For multiple lineups: saves to {lineup_id}.xml for each lineup in current directory
+        For multiple lineups: saves to {lineup_id}.xml in config.output_file's directory
 
         Args:
             filename: Output filename (only used for single lineup mode)
@@ -213,14 +224,13 @@ class TVTVConverter:
 
         if len(self.config.lineups) == 1:
             # Single lineup: save to specified filename or default
-            if filename is None:
-                filename = self.config.output_file
-
             lineup_id = self.config.lineups[0]
             xmltv_data = xmltv_data_dict[lineup_id]
 
-            # Use absolute path
-            abs_filename = os.path.abspath(filename)
+            if filename is None:
+                abs_filename = self.lineup_output_path(lineup_id)
+            else:
+                abs_filename = os.path.abspath(filename)
 
             with open(abs_filename, "w", encoding="utf-8") as f:
                 f.write(xmltv_data)
@@ -233,12 +243,9 @@ class TVTVConverter:
 
             saved_files.append(abs_filename)
         else:
-            # Multiple lineups: save each to {lineup_id}.xml in current directory
+            # Multiple lineups: save each to {lineup_id}.xml next to config.output_file
             for lineup_id, xmltv_data in xmltv_data_dict.items():
-                output_filename = f"{lineup_id}.xml"
-
-                # Use absolute path
-                abs_filename = os.path.abspath(output_filename)
+                abs_filename = self.lineup_output_path(lineup_id)
 
                 with open(abs_filename, "w", encoding="utf-8") as f:
                     f.write(xmltv_data)

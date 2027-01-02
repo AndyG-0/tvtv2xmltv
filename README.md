@@ -66,7 +66,7 @@ Configure the application using environment variables (`GRACENOTE_*` is preferre
 | `GRACENOTE_UPDATE_INTERVAL` / `TVTV_UPDATE_INTERVAL` | Update interval in seconds | `3600` |
 | `GRACENOTE_PORT` / `TVTV_PORT` | HTTP server port | `8080` |
 | `GRACENOTE_HOST` / `TVTV_HOST` | HTTP server host | `0.0.0.0` |
-| `GRACENOTE_OUTPUT_FILE` / `TVTV_OUTPUT_FILE` | Output file path (used only for single lineup mode) | `xmltv.xml` |
+| `GRACENOTE_OUTPUT_FILE` / `TVTV_OUTPUT_FILE` | Output file path (in multi-lineup mode, sets the directory where `<lineup>.xml` files are written) | `xmltv.xml` |
 | `GRACENOTE_MOCK_MODE` / `TVTV_MOCK_MODE` | Use mock data instead of real API (for testing) | `false` |
 | `GRACENOTE_STREAM_BASE_URL` / `TVTV_STREAM_BASE_URL` | Optional base URL; when set, each channel gets a stream URL `{base}/auto/v{channel}` | unset |
 | `GRACENOTE_EXTERNAL_URL` / `TVTV_EXTERNAL_URL` | Public base URL used for `source-info-url` in the XMLTV output | `http://localhost:{port}` |

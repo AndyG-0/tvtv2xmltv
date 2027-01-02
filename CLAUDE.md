@@ -59,8 +59,8 @@ uv run python src/main.py --mode convert --output guide.xml
 
 ## Gotchas
 
-- Multi-lineup mode writes `<lineup>.xml` to the **current directory** (`/app` in the image), not next to
-  `GRACENOTE_OUTPUT_FILE`; only single-lineup mode uses that path. The image's user owns `/app` for this reason.
+- Single-lineup mode writes to `GRACENOTE_OUTPUT_FILE` (`/data/xmltv.xml` in the image); multi-lineup mode writes
+  `<lineup>.xml` into the same directory (`/data`). The image's user owns only `/data`.
 - The runtime default lineup (`/set-default/<id>`) is saved as `.gracenote_default_lineup` next to
   `GRACENOTE_OUTPUT_FILE` (`/data` in the image). `GRACENOTE_DEFAULT_LINEUP` always wins over it.
 - `convert()` sleeps 3 s between lineups (rate limiting), so a manual `/update` with several lineups is slow.

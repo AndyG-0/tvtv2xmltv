@@ -28,6 +28,13 @@ services:
       - PREVIEW_PROFILE=${PREVIEW_PROFILE}
     volumes:
       - app-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
       interval: 10s
