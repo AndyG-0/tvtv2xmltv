@@ -391,8 +391,8 @@ channels. A channel is a git tag and an image tag with the same name:
 | Channel | Moves when | Image tags |
 |---------|------------|------------|
 | `edge` | every merge to `main` (`.github/workflows/edge.yml`, after the unit tests pass) | `:edge`, `:sha-<12 hex>` |
-| `test` | someone promotes `edge` | `:test`, `:X.Y.Z-rc.N` |
-| `stable` | someone promotes `test` | `:stable`, `:X.Y.Z`, `:latest` |
+| `test` | someone promotes `edge` | `:test`, `:vX.Y.Z-rc.N` |
+| `stable` | someone promotes `test` | `:stable`, `:vX.Y.Z`, `:latest` |
 
 Promotion never rebuilds: it retags the image that already ran on edge and creates a GitHub release with notes
 generated from the merged PRs (sorted by `.github/release.yml`). Run it from the Actions tab ("Promote", then
