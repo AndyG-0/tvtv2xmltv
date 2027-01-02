@@ -88,3 +88,16 @@ class Config:
 
         # Validate days (max 14, matching the Gracenote grid API's practical range)
         self.days = max(1, min(self.days, 14))
+
+        # Cooldown (in seconds) between manual /update refreshes to avoid upstream throttling
+        try:
+            self.update_cooldown = int(
+                _get_env("GRACENOTE_UPDATE_COOLDOWN", "TVTV_UPDATE_COOLDOWN", "300")
+            )
+        except ValueError:
+            self.update_cooldown = 300
+        self.update_cooldown = max(0, self.update_cooldown)
+
+        # Optional admin token protecting state-changing endpoints (/update, /set-default)
+        token_env = _get_env("GRACENOTE_ADMIN_TOKEN", "TVTV_ADMIN_TOKEN")
+        self.admin_token = token_env.strip() if token_env and token_env.strip() else None

@@ -2,6 +2,8 @@
 HTTP server module for serving XMLTV files
 """
 
+import hmac
+import math
 import os
 import threading
 import time
@@ -23,6 +25,7 @@ class XMLTVServer:
         self.converter = TVTVConverter(config)
         self.app = Flask(__name__)
         self.last_update = None
+        self.last_update_attempt = None
         self.update_lock = threading.Lock()
         self.update_thread = None
         self.running = False
@@ -64,6 +67,37 @@ class XMLTVServer:
         """The lineup that should be served at '/', if any (env var wins)"""
         return self.config.default_lineup or self.runtime_default_lineup
 
+    def _check_admin_token(self):
+        """Verify the admin token header when GRACENOTE_ADMIN_TOKEN is configured.
+
+        Returns None if authorized, or a Flask (response, status_code) tuple if denied.
+        """
+        if not self.config.admin_token:
+            return None
+
+        provided = request.headers.get("X-Admin-Token")
+        if not provided:
+            auth_header = request.headers.get("Authorization", "")
+            if auth_header.startswith("Bearer "):
+                provided = auth_header[len("Bearer ") :]
+
+        if not provided or not hmac.compare_digest(
+            provided.encode("utf-8"), self.config.admin_token.encode("utf-8")
+        ):
+            return (
+                jsonify({"status": "unauthorized", "message": "Invalid or missing admin token"}),
+                401,
+            )
+
+        return None
+
+    def _wants_json(self):
+        """Check whether the current request expects a JSON response"""
+        accept = request.headers.get("Accept", "")
+        format_param = request.args.get("format", "").lower()
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        return "application/json" in accept or format_param == "json" or is_ajax or request.is_json
+
     def _serve_lineup_file(self, lineup_id):
         """Serve a single lineup's XMLTV file inline, or a 503 if not yet generated"""
         # Before the first update populates `lineup_files`, guess the filename the
@@ -92,12 +126,36 @@ class XMLTVServer:
             else "Not yet refreshed"
         )
         is_refreshed = request.args.get("refreshed") == "1"
+        is_cooldown = request.args.get("cooldown") == "1"
+        is_updating = request.args.get("updating") == "1"
+        is_error = request.args.get("error") == "1"
         refreshed_alert = ""
         if is_refreshed:
             refreshed_alert = """
             <div class="alert-success">
                 <span>&#10003;</span>
                 <span>Feeds refreshed successfully!</span>
+            </div>
+            """
+        elif is_cooldown:
+            refreshed_alert = """
+            <div class="alert-warning">
+                <span>&#9203;</span>
+                <span>Feeds were updated recently. Please wait before refreshing again.</span>
+            </div>
+            """
+        elif is_updating:
+            refreshed_alert = """
+            <div class="alert-info">
+                <span>&#8987;</span>
+                <span>A feed refresh is already in progress. Please check back shortly.</span>
+            </div>
+            """
+        elif is_error:
+            refreshed_alert = """
+            <div class="alert-error">
+                <span>&#9888;</span>
+                <span>Feed refresh failed. Existing guide data was kept.</span>
             </div>
             """
 
@@ -115,8 +173,9 @@ class XMLTVServer:
                 ""
                 if is_default
                 else (
-                    f'<a href="/set-default/{lid}" '
-                    'class="btn btn-outline btn-sm">Set as default</a>'
+                    f'<form method="POST" action="/set-default/{lid}" style="margin:0;">'
+                    '<button type="submit" class="btn btn-outline btn-sm">'
+                    "Set as default</button></form>"
                 )
             )
 
@@ -291,6 +350,39 @@ class XMLTVServer:
             background-color: rgba(6, 95, 70, 0.5);
             border: 1px solid var(--badge-bg);
             color: #d1fae5;
+            padding: 0.75rem 1rem;
+            border-radius: 6px;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }}
+        .alert-warning {{
+            background-color: rgba(146, 64, 14, 0.45);
+            border: 1px solid #b45309;
+            color: #fef3c7;
+            padding: 0.75rem 1rem;
+            border-radius: 6px;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }}
+        .alert-info {{
+            background-color: rgba(30, 64, 175, 0.45);
+            border: 1px solid #2563eb;
+            color: #dbeafe;
+            padding: 0.75rem 1rem;
+            border-radius: 6px;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }}
+        .alert-error {{
+            background-color: rgba(153, 27, 27, 0.45);
+            border: 1px solid #dc2626;
+            color: #fee2e2;
             padding: 0.75rem 1rem;
             border-radius: 6px;
             margin-bottom: 1.5rem;
@@ -473,6 +565,7 @@ class XMLTVServer:
         </header>
 
         {refreshed_alert}
+        <div id="reload-error" class="alert-error" style="display:none;"></div>
 
         <div class="server-summary">
             <div class="summary-item">
@@ -524,6 +617,15 @@ class XMLTVServer:
             icon.innerHTML = '<span class="spinner"></span>';
             text.textContent = 'Refreshing...';
 
+            const errBox = document.getElementById('reload-error');
+            const resetBtn = () => {{
+                btn.disabled = false;
+                icon.innerHTML = '&#128259;';
+                text.textContent = 'Reload Feeds';
+            }};
+            errBox.style.display = 'none';
+            errBox.textContent = '';
+
             fetch('/update', {{
                 method: 'POST',
                 headers: {{
@@ -531,13 +633,31 @@ class XMLTVServer:
                     'X-Requested-With': 'XMLHttpRequest'
                 }}
             }})
-            .then(res => res.json())
-            .then(data => {{
-                window.location.href = '/list?refreshed=1';
+            .then(res => res.json().then(data => ({{ status: res.status, data }})))
+            .then(({{ status, data }}) => {{
+                if (status === 401 || status === 403) {{
+                    resetBtn();
+                    errBox.textContent =
+                        'Unauthorized: an admin token is required to reload feeds ' +
+                        '(send X-Admin-Token or Authorization: Bearer <token>).';
+                    errBox.style.display = 'flex';
+                }} else if (status === 429 || data.status === 'cooldown') {{
+                    window.location.href = '/list?cooldown=1';
+                }} else if (status === 202 || data.status === 'in_progress') {{
+                    window.location.href = '/list?updating=1';
+                }} else if (status >= 200 && status < 300) {{
+                    window.location.href = '/list?refreshed=1';
+                }} else {{
+                    resetBtn();
+                    errBox.textContent = data.message || 'Failed to refresh feeds.';
+                    errBox.style.display = 'flex';
+                }}
             }})
             .catch(err => {{
                 console.error('Error refreshing feeds:', err);
-                document.getElementById('reload-form').submit();
+                resetBtn();
+                errBox.textContent = 'Error refreshing feeds. Please try again.';
+                errBox.style.display = 'flex';
             }});
         }});
     </script>
@@ -568,9 +688,13 @@ class XMLTVServer:
             """Always show the list of configured lineups, regardless of default"""
             return self._render_lineup_list()
 
-        @self.app.route("/set-default/<lineup_id>")
+        @self.app.route("/set-default/<lineup_id>", methods=["POST"])
         def set_default(lineup_id):
             """Pick which lineup is served at '/' (persisted across restarts)"""
+            auth_error = self._check_admin_token()
+            if auth_error is not None:
+                return auth_error
+
             if lineup_id not in self.config.lineups:
                 return f"Lineup '{lineup_id}' not configured", 404
 
@@ -622,20 +746,64 @@ class XMLTVServer:
                 }
             )
 
-        @self.app.route("/update", methods=["GET", "POST"])
+        @self.app.route("/update", methods=["POST"])
         def update():
             """Manually trigger an update"""
-            self._update_xmltv()
+            auth_error = self._check_admin_token()
+            if auth_error is not None:
+                return auth_error
 
-            accept = request.headers.get("Accept", "")
-            format_param = request.args.get("format", "").lower()
-            is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
-            wants_json = (
-                "application/json" in accept or format_param == "json" or is_ajax or request.is_json
-            )
+            status, retry_after = self._update_xmltv(enforce_cooldown=True)
+            wants_json = self._wants_json()
+
+            if status == "in_progress":
+                if not wants_json:
+                    return redirect("/list?updating=1")
+                return (
+                    jsonify(
+                        {
+                            "status": "in_progress",
+                            "message": "An update is already in progress",
+                            "last_update": (
+                                self.last_update.isoformat() if self.last_update else None
+                            ),
+                        }
+                    ),
+                    202,
+                )
+
+            if status == "cooldown":
+                if not wants_json:
+                    return redirect("/list?cooldown=1")
+                response = jsonify(
+                    {
+                        "status": "cooldown",
+                        "message": "Update skipped; last refresh was too recent",
+                        "last_update": self.last_update.isoformat() if self.last_update else None,
+                        "retry_after": retry_after,
+                    }
+                )
+                response.headers["Retry-After"] = str(retry_after)
+                return response, 429
+
+            if status == "error":
+                if not wants_json:
+                    return redirect("/list?error=1")
+                return (
+                    jsonify(
+                        {
+                            "status": "error",
+                            "message": "Failed to update XMLTV feeds",
+                            "last_update": (
+                                self.last_update.isoformat() if self.last_update else None
+                            ),
+                        }
+                    ),
+                    500,
+                )
 
             # If user submitted a form via browser POST without requesting JSON, redirect to /list
-            if not wants_json and request.method == "POST":
+            if not wants_json:
                 return redirect("/list?refreshed=1")
 
             return jsonify(
@@ -647,29 +815,73 @@ class XMLTVServer:
                 }
             )
 
-    def _update_xmltv(self):
-        """Update the XMLTV files for all lineups"""
-        with self.update_lock:
-            try:
-                if len(self.config.lineups) == 1:
-                    print(f"Updating XMLTV file: {self.config.output_file}")
-                else:
-                    print(f"Updating XMLTV files for lineups: {', '.join(self.config.lineups)}")
+    def _update_xmltv(self, enforce_cooldown=False):
+        """Update the XMLTV files for all lineups.
 
-                saved_files = self.converter.save_to_file()
+        Returns a tuple of (status, retry_after_seconds) where status is one of:
+        "updated", "in_progress", "cooldown", or "error".
+        """
+        if not self.update_lock.acquire(blocking=False):
+            print("Skipping XMLTV update: another update is already in progress")
+            return "in_progress", None
 
-                # Update the lineup_files mapping
-                for i, lineup_id in enumerate(self.config.lineups):
-                    self.lineup_files[lineup_id] = saved_files[i]
+        try:
+            if enforce_cooldown and self.config.update_cooldown > 0:
+                last_finish = self.last_update
+                if self.last_update_attempt is not None:
+                    if last_finish is None or self.last_update_attempt > last_finish:
+                        last_finish = self.last_update_attempt
+                if last_finish is not None:
+                    elapsed = (datetime.now(timezone.utc) - last_finish).total_seconds()
+                    if elapsed < self.config.update_cooldown:
+                        retry_after = max(
+                            1,
+                            min(
+                                self.config.update_cooldown,
+                                int(math.ceil(self.config.update_cooldown - elapsed)),
+                            ),
+                        )
+                        print(
+                            f"Skipping XMLTV update: cooldown active "
+                            f"({retry_after}s remaining since {last_finish.isoformat()})"
+                        )
+                        return "cooldown", retry_after
 
-                self.last_update = datetime.now(timezone.utc)
-                last_refreshed_iso = self.last_update.isoformat()
-                for lid in self.config.lineups:
-                    if lid in self.converter.stats:
-                        self.converter.stats[lid]["last_refreshed"] = last_refreshed_iso
+            if len(self.config.lineups) == 1:
+                print(f"Updating XMLTV file: {self.config.output_file}")
+            else:
+                print(f"Updating XMLTV files for lineups: {', '.join(self.config.lineups)}")
 
-                if len(saved_files) == 1:
-                    lineup_id = self.config.lineups[0]
+            saved_files = self.converter.save_to_file()
+
+            # Update the lineup_files mapping
+            for i, lineup_id in enumerate(self.config.lineups):
+                self.lineup_files[lineup_id] = saved_files[i]
+
+            self.last_update = datetime.now(timezone.utc)
+            self.last_update_attempt = None
+            last_refreshed_iso = self.last_update.isoformat()
+            for lid in self.config.lineups:
+                if lid in self.converter.stats:
+                    self.converter.stats[lid]["last_refreshed"] = last_refreshed_iso
+
+            if len(saved_files) == 1:
+                lineup_id = self.config.lineups[0]
+                st = self.converter.stats.get(lineup_id, {})
+                ch = st.get("channels", 0)
+                days = st.get("days", 0)
+                progs = st.get("programs", 0)
+                ch_str = f"{ch} channel" if ch == 1 else f"{ch} channels"
+                day_str = f"{days} day" if days == 1 else f"{days} days"
+                prog_str = f"{progs} program" if progs == 1 else f"{progs} programs"
+                print(
+                    f"XMLTV file updated successfully at {self.last_update}: "
+                    f"{saved_files[0]} ({ch_str}, {day_str} of guide, {prog_str})"
+                )
+            else:
+                print(f"XMLTV files updated successfully at {self.last_update}:")
+                for lineup_id in self.config.lineups:
+                    filename = self.lineup_files.get(lineup_id, f"{lineup_id}.xml")
                     st = self.converter.stats.get(lineup_id, {})
                     ch = st.get("channels", 0)
                     days = st.get("days", 0)
@@ -677,28 +889,18 @@ class XMLTVServer:
                     ch_str = f"{ch} channel" if ch == 1 else f"{ch} channels"
                     day_str = f"{days} day" if days == 1 else f"{days} days"
                     prog_str = f"{progs} program" if progs == 1 else f"{progs} programs"
-                    print(
-                        f"XMLTV file updated successfully at {self.last_update}: "
-                        f"{saved_files[0]} ({ch_str}, {day_str} of guide, {prog_str})"
+                    msg = (
+                        f"  - {lineup_id} ({filename}): "
+                        f"{ch_str}, {day_str} of guide ({prog_str})"
                     )
-                else:
-                    print(f"XMLTV files updated successfully at {self.last_update}:")
-                    for lineup_id in self.config.lineups:
-                        filename = self.lineup_files.get(lineup_id, f"{lineup_id}.xml")
-                        st = self.converter.stats.get(lineup_id, {})
-                        ch = st.get("channels", 0)
-                        days = st.get("days", 0)
-                        progs = st.get("programs", 0)
-                        ch_str = f"{ch} channel" if ch == 1 else f"{ch} channels"
-                        day_str = f"{days} day" if days == 1 else f"{days} days"
-                        prog_str = f"{progs} program" if progs == 1 else f"{progs} programs"
-                        msg = (
-                            f"  - {lineup_id} ({filename}): "
-                            f"{ch_str}, {day_str} of guide ({prog_str})"
-                        )
-                        print(msg)
-            except Exception as e:  # pylint: disable=broad-except
-                print(f"Error updating XMLTV file(s): {e}")
+                    print(msg)
+            return "updated", None
+        except Exception as e:  # pylint: disable=broad-except
+            self.last_update_attempt = datetime.now(timezone.utc)
+            print(f"Error updating XMLTV file(s): {e}")
+            return "error", None
+        finally:
+            self.update_lock.release()
 
     def _update_loop(self):
         """Background loop that periodically updates the XMLTV file"""

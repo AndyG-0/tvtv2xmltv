@@ -83,7 +83,6 @@ src/main.py ──> Config (config.py)
 - `/health` always answers 200 once Flask is up, even when the last refresh failed (`files_exist` and
   `last_update` say more).
 - The server uses Flask's built-in development server.
-- `/update` accepts GET and has no authentication, so anyone who can reach the port can trigger API fetches.
 - The dashboard HTML, CSS and JS live in one large f-string in `server.py`.
 - `pyproject.toml`'s version is not tied to the release tags.
 - On PRs only the amd64 image runs the e2e suite (`e2e.yml`); the arm64 image is only built and import-checked

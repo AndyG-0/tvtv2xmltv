@@ -23,6 +23,10 @@ def _clear_env():
         "TVTV_OUTPUT_FILE",
         "GRACENOTE_UPDATE_INTERVAL",
         "TVTV_UPDATE_INTERVAL",
+        "GRACENOTE_UPDATE_COOLDOWN",
+        "TVTV_UPDATE_COOLDOWN",
+        "GRACENOTE_ADMIN_TOKEN",
+        "TVTV_ADMIN_TOKEN",
         "GRACENOTE_PORT",
         "TVTV_PORT",
         "GRACENOTE_HOST",
@@ -49,6 +53,8 @@ def test_config_defaults():
     assert config.days == 8
     assert config.output_file == "xmltv.xml"
     assert config.update_interval == 3600
+    assert config.update_cooldown == 300
+    assert config.admin_token is None
     assert config.port == 8080
     assert config.host == "0.0.0.0"
 
@@ -160,4 +166,31 @@ def test_config_days_validation():
     os.environ["GRACENOTE_DAYS"] = "0"
     config = Config()
     assert config.days == 1
+    _clear_env()
+
+
+def test_config_update_cooldown_and_admin_token():
+    """Test GRACENOTE_* and TVTV_* loading and validation for cooldown and admin token"""
+    _clear_env()
+    os.environ["TVTV_UPDATE_COOLDOWN"] = "120"
+    os.environ["TVTV_ADMIN_TOKEN"] = "legacy-secret"
+    config = Config()
+    assert config.update_cooldown == 120
+    assert config.admin_token == "legacy-secret"
+
+    os.environ["GRACENOTE_UPDATE_COOLDOWN"] = "60"
+    os.environ["GRACENOTE_ADMIN_TOKEN"] = "new-secret"
+    config = Config()
+    assert config.update_cooldown == 60
+    assert config.admin_token == "new-secret"
+
+    os.environ["GRACENOTE_UPDATE_COOLDOWN"] = "not-a-number"
+    os.environ["GRACENOTE_ADMIN_TOKEN"] = "   "
+    config = Config()
+    assert config.update_cooldown == 300
+    assert config.admin_token is None
+
+    os.environ["GRACENOTE_UPDATE_COOLDOWN"] = "-10"
+    config = Config()
+    assert config.update_cooldown == 0
     _clear_env()

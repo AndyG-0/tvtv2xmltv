@@ -48,10 +48,32 @@ test('each lineup link serves its XMLTV feed', async ({ page, request }) => {
   }
 });
 
-test('Reload Feeds refreshes the feeds and says so', async ({ page }) => {
+test('state-changing endpoints reject GET requests', async ({ request }) => {
+  const updateRes = await request.get('/update');
+  expect(updateRes.status()).toBe(405);
+
+  const defaultRes = await request.get('/set-default/85142_OTA');
+  expect(defaultRes.status()).toBe(405);
+});
+
+test('Reload Feeds refreshes the feeds or reports cooldown', async ({ page, request }) => {
   await page.goto('/list');
-  await page.getByRole('button', { name: /Reload Feeds/ }).click();
-  await expect(page.getByText('Feeds refreshed successfully!')).toBeVisible();
-  await expect(page).toHaveURL(/\/list\?refreshed=1/);
+  const [updateRes] = await Promise.all([
+    page.waitForResponse(
+      (res) => res.url().endsWith('/update') && res.request().method() === 'POST',
+    ),
+    page.getByRole('button', { name: /Reload Feeds/ }).click(),
+  ]);
+
+  if (updateRes.status() === 200) {
+    await expect(page.getByText('Feeds refreshed successfully!')).toBeVisible();
+    await expect(page).toHaveURL(/\/list\?refreshed=1/);
+    const secondRes = await request.post('/update', { headers: { Accept: 'application/json' } });
+    expect(secondRes.status()).toBe(429);
+  } else {
+    expect(updateRes.status()).toBe(429);
+    await expect(page.getByText(/updated recently/i)).toBeVisible();
+    await expect(page).toHaveURL(/\/list\?cooldown=1/);
+  }
   await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveCount(LINEUPS.length);
 });

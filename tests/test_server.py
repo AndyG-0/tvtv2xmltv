@@ -4,6 +4,7 @@ Tests for the HTTP server
 
 import os
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from tvtv2xmltv.server import XMLTVServer
@@ -183,7 +184,7 @@ def test_set_default_persists_and_serves(multi_lineup_config, tmp_path):
     server.lineup_files["USA-TWO"] = str(xml_path)
     client = server.app.test_client()
 
-    response = client.get("/set-default/USA-TWO")
+    response = client.post("/set-default/USA-TWO")
     assert response.status_code == 302
     assert response.headers["Location"] == "/"
     assert os.path.exists(server._default_lineup_state_path())
@@ -197,12 +198,22 @@ def test_set_default_persists_and_serves(multi_lineup_config, tmp_path):
     assert server2.runtime_default_lineup == "USA-TWO"
 
 
+def test_set_default_get_method_not_allowed(multi_lineup_config):
+    """GET /set-default/<id> must return 405 Method Not Allowed"""
+    server = XMLTVServer(multi_lineup_config)
+    client = server.app.test_client()
+
+    response = client.get("/set-default/USA-TWO")
+    assert response.status_code == 405
+    assert not os.path.exists(server._default_lineup_state_path())
+
+
 def test_set_default_invalid_lineup_404(multi_lineup_config):
     """Picking an unconfigured lineup as default should 404"""
     server = XMLTVServer(multi_lineup_config)
     client = server.app.test_client()
 
-    response = client.get("/set-default/NOT-A-LINEUP")
+    response = client.post("/set-default/NOT-A-LINEUP")
     assert response.status_code == 404
 
 
@@ -268,6 +279,26 @@ def test_list_endpoint_shows_feed_stats(multi_lineup_config):
     assert "Reload Feeds" in body
     assert 'id="reload-btn"' in body
     assert "Last Refreshed" in body
+    assert 'method="POST" action="/set-default/USA-ONE"' in body
+    assert 'href="/set-default/USA-ONE"' not in body
+
+
+def test_list_endpoint_status_banners(multi_lineup_config):
+    """'/list' should render status banners for cooldown, updating, and error states"""
+    server = XMLTVServer(multi_lineup_config)
+    client = server.app.test_client()
+
+    cooldown_resp = client.get("/list?cooldown=1")
+    assert cooldown_resp.status_code == 200
+    assert "updated recently" in cooldown_resp.get_data(as_text=True)
+
+    updating_resp = client.get("/list?updating=1")
+    assert updating_resp.status_code == 200
+    assert "already in progress" in updating_resp.get_data(as_text=True)
+
+    error_resp = client.get("/list?error=1")
+    assert error_resp.status_code == 200
+    assert "refresh failed" in error_resp.get_data(as_text=True)
 
 
 def test_list_endpoint_refreshed_banner(multi_lineup_config):
@@ -293,17 +324,153 @@ def test_dashboard_alias(multi_lineup_config):
     assert "Reload Feeds" in body
 
 
-def test_update_endpoint_get_json(test_config, monkeypatch):
-    """GET /update should return JSON update status"""
+def test_update_endpoint_get_method_not_allowed(test_config, monkeypatch):
+    """GET /update must return 405 and not trigger a refresh"""
     server = XMLTVServer(test_config)
-    monkeypatch.setattr(server.converter, "save_to_file", lambda: [test_config.output_file])
+    calls = []
+
+    def fake_save():
+        calls.append(True)
+        return [test_config.output_file]
+
+    monkeypatch.setattr(server.converter, "save_to_file", fake_save)
     client = server.app.test_client()
 
     response = client.get("/update")
-    assert response.status_code == 200
-    data = response.get_json()
-    assert data["status"] == "updated"
-    assert data["last_update"] is not None
+    assert response.status_code == 405
+    assert calls == []
+
+
+def test_update_endpoint_cooldown_skips_second_post(test_config, monkeypatch):
+    """A second POST /update inside cooldown returns 429 and does not call save_to_file again"""
+    test_config.update_cooldown = 300
+    server = XMLTVServer(test_config)
+    calls = []
+
+    def fake_save():
+        calls.append(True)
+        return [test_config.output_file]
+
+    monkeypatch.setattr(server.converter, "save_to_file", fake_save)
+    client = server.app.test_client()
+
+    first = client.post("/update", headers={"Accept": "application/json"})
+    assert first.status_code == 200
+    first_data = first.get_json()
+    assert first_data["status"] == "updated"
+    assert len(calls) == 1
+
+    second = client.post("/update", headers={"Accept": "application/json"})
+    assert second.status_code == 429
+    assert int(second.headers["Retry-After"]) >= 1
+    second_data = second.get_json()
+    assert second_data["status"] == "cooldown"
+    assert second_data["last_update"] == first_data["last_update"]
+    assert second_data["retry_after"] >= 1
+    assert len(calls) == 1
+
+    # Browser form POST inside cooldown redirects to cooldown banner
+    form_resp = client.post("/update", headers={"Accept": "text/html"})
+    assert form_resp.status_code == 302
+    assert form_resp.headers["Location"] == "/list?cooldown=1"
+    assert len(calls) == 1
+
+    # Once cooldown expires, POST /update runs save_to_file again
+    server.last_update = datetime.now(timezone.utc) - timedelta(seconds=301)
+    third = client.post("/update", headers={"Accept": "application/json"})
+    assert third.status_code == 200
+    assert len(calls) == 2
+
+
+def test_update_endpoint_returns_202_when_already_running(test_config, monkeypatch):
+    """POST /update returns 202 without blocking when update_lock is already held"""
+    server = XMLTVServer(test_config)
+    server.last_update = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    calls = []
+    monkeypatch.setattr(server.converter, "save_to_file", lambda: calls.append(True))
+    client = server.app.test_client()
+
+    assert server.update_lock.acquire(blocking=False)
+    try:
+        response = client.post("/update", headers={"Accept": "application/json"})
+        assert response.status_code == 202
+        data = response.get_json()
+        assert data["status"] == "in_progress"
+        assert data["last_update"] == server.last_update.isoformat()
+        assert calls == []
+
+        form_resp = client.post("/update", headers={"Accept": "text/html"})
+        assert form_resp.status_code == 302
+        assert form_resp.headers["Location"] == "/list?updating=1"
+    finally:
+        server.update_lock.release()
+
+
+def test_update_endpoint_error_returns_500_and_triggers_cooldown(test_config, monkeypatch):
+    """A failed refresh returns 500, preserves last_update, and activates cooldown"""
+    test_config.update_cooldown = 300
+    server = XMLTVServer(test_config)
+    calls = []
+
+    def fail_save():
+        calls.append(True)
+        raise RuntimeError("upstream 403")
+
+    monkeypatch.setattr(server.converter, "save_to_file", fail_save)
+    client = server.app.test_client()
+
+    first = client.post("/update", headers={"Accept": "application/json"})
+    assert first.status_code == 500
+    assert first.get_json()["status"] == "error"
+    assert server.last_update is None
+    assert server.last_update_attempt is not None
+    assert len(calls) == 1
+
+    second = client.post("/update", headers={"Accept": "application/json"})
+    assert second.status_code == 429
+    assert second.get_json()["status"] == "cooldown"
+    assert len(calls) == 1
+
+
+def test_admin_token_protects_update_and_set_default(multi_lineup_config, monkeypatch):
+    """When admin_token is set, /update and /set-default require a matching token header"""
+    multi_lineup_config.admin_token = "s3cr3t-token"
+    multi_lineup_config.update_cooldown = 0
+    server = XMLTVServer(multi_lineup_config)
+    calls = []
+
+    def fake_save():
+        calls.append(True)
+        return [f"{lid}.xml" for lid in multi_lineup_config.lineups]
+
+    monkeypatch.setattr(server.converter, "save_to_file", fake_save)
+    client = server.app.test_client()
+
+    # Missing token
+    assert client.post("/update", headers={"Accept": "application/json"}).status_code == 401
+    assert client.post("/set-default/USA-TWO").status_code == 401
+    assert calls == []
+    assert not os.path.exists(server._default_lineup_state_path())
+
+    # Wrong token
+    bad_headers = {"Accept": "application/json", "X-Admin-Token": "wrong"}
+    assert client.post("/update", headers=bad_headers).status_code == 401
+    assert client.post("/set-default/USA-TWO", headers=bad_headers).status_code == 401
+    assert calls == []
+
+    # Valid X-Admin-Token
+    token_headers = {"Accept": "application/json", "X-Admin-Token": "s3cr3t-token"}
+    assert client.post("/update", headers=token_headers).status_code == 200
+    assert len(calls) == 1
+    assert client.post("/set-default/USA-TWO", headers=token_headers).status_code == 302
+    assert server.runtime_default_lineup == "USA-TWO"
+
+    # Valid Authorization: Bearer <token>
+    bearer_headers = {"Accept": "application/json", "Authorization": "Bearer s3cr3t-token"}
+    assert client.post("/update", headers=bearer_headers).status_code == 200
+    assert len(calls) == 2
+    assert client.post("/set-default/USA-ONE", headers=bearer_headers).status_code == 302
+    assert server.runtime_default_lineup == "USA-ONE"
 
 
 def test_update_endpoint_post_json(test_config, monkeypatch):
