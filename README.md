@@ -342,11 +342,17 @@ If the XMLTV file is empty:
 
 **"Permission denied" writing `/data/xmltv.xml` after an upgrade:** the image runs as an unprivileged user
 (`app`, uid 10001) since this release. A data volume created by an older image belongs to root, so give it to that
-user once, then restart:
+user once, then restart. Because `docker-compose.yml` and `podman-compose.yml` set `cap_drop: [ALL]`, a plain
+`docker-compose run` / `podman-compose run` drops `CAP_CHOWN` and fails with `Operation not permitted`; add
+the needed capabilities (Docker Compose v2) or run directly against the volume:
 
 ```bash
-docker-compose run --rm --user root gracenote2xmltv chown -R app:app /data
-# Podman: podman-compose run --rm --user root gracenote2xmltv chown -R app:app /data
+# Docker Compose v2:
+docker compose run --rm --user root --cap-add CHOWN --cap-add DAC_OVERRIDE gracenote2xmltv chown -R app:app /data
+# Docker Compose v1 (no --cap-add on run), older Compose v2, or Podman — run directly against the volume
+# (find <volume> with `docker volume ls` or `podman volume ls`):
+docker run --rm --user root -v <volume>:/data gracenote2xmltv chown -R app:app /data
+podman run --rm --user root -v <volume>:/data gracenote2xmltv chown -R app:app /data
 ```
 
 **Using Docker:**
