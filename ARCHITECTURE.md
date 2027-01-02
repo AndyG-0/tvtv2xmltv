@@ -37,8 +37,8 @@ src/main.py ──> Config (config.py)
 ## Where state lives
 
 - **XMLTV files** on disk: single-lineup mode writes `GRACENOTE_OUTPUT_FILE` (`/data/xmltv.xml` in the image);
-  multi-lineup mode writes `<lineup>.xml` in the current working directory (`/app` in the image). The server maps
-  lineup to file in `lineup_files`, filled after the first refresh.
+  multi-lineup mode writes `<lineup>.xml` in the same directory (`/data`). The server maps lineup to file in
+  `lineup_files`, filled after the first refresh.
 - **Runtime default lineup**: `.gracenote_default_lineup` next to `GRACENOTE_OUTPUT_FILE` (legacy
   `.tvtv_default_lineup` is still read). `GRACENOTE_DEFAULT_LINEUP` overrides it.
 - **Statistics and last update time**: in memory only, rebuilt on every refresh; lost on restart.
@@ -78,8 +78,6 @@ src/main.py ──> Config (config.py)
 
 ## Known issues
 
-- Multi-lineup files land in the working directory, not next to `GRACENOTE_OUTPUT_FILE`, so in Docker they are not
-  on the `/data` volume and are rebuilt on every start.
 - `/health` always answers 200 once Flask is up, even when the last refresh failed (`files_exist` and
   `last_update` say more).
 - The server uses Flask's built-in development server.

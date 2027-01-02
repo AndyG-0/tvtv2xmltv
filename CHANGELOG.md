@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **The Docker image runs as an unprivileged user** (`app`, uid 10001). A `/data` volume created by an older image
-  must be handed to that user once: `docker-compose run --rm --user root gracenote2xmltv chown -R app:app /data`.
+  must be handed to that user once (since the compose files set `cap_drop: [ALL]`, re-add `CHOWN` and
+  `DAC_OVERRIDE` or use `docker run` directly):
+  `docker compose run --rm --user root --cap-add CHOWN --cap-add DAC_OVERRIDE gracenote2xmltv chown -R app:app /data`
+  (see `README.md` Troubleshooting for Compose v1 and Podman).
 - Base images in the Dockerfile are pinned by digest (`python:3.15-slim`, `ghcr.io/astral-sh/uv:0.14.0`).
 - **New release channels.** Every merge to `main` publishes `ghcr.io/andyg-0/tvtv2xmltv:edge` and `:sha-<commit>`
   (linux/amd64). Other image tags move only through the "Promote" workflow, which also writes the GitHub release

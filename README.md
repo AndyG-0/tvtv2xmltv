@@ -68,7 +68,7 @@ Configure the application using environment variables (`GRACENOTE_*` is preferre
 | `GRACENOTE_ADMIN_TOKEN` / `TVTV_ADMIN_TOKEN` | Optional token required via `X-Admin-Token` or `Authorization: Bearer <token>` on `POST /update` and `POST /set-default/<lineup-id>` | unset |
 | `GRACENOTE_PORT` / `TVTV_PORT` | HTTP server port | `8080` |
 | `GRACENOTE_HOST` / `TVTV_HOST` | HTTP server host | `0.0.0.0` |
-| `GRACENOTE_OUTPUT_FILE` / `TVTV_OUTPUT_FILE` | Output file path (used only for single lineup mode) | `xmltv.xml` |
+| `GRACENOTE_OUTPUT_FILE` / `TVTV_OUTPUT_FILE` | Output file path (in multi-lineup mode, sets the directory where `<lineup>.xml` files are written) | `xmltv.xml` |
 | `GRACENOTE_MOCK_MODE` / `TVTV_MOCK_MODE` | Use mock data instead of real API (for testing) | `false` |
 | `GRACENOTE_STREAM_BASE_URL` / `TVTV_STREAM_BASE_URL` | Optional base URL; when set, each channel gets a stream URL `{base}/auto/v{channel}` | unset |
 | `GRACENOTE_EXTERNAL_URL` / `TVTV_EXTERNAL_URL` | Public base URL used for `source-info-url` in the XMLTV output | `http://localhost:{port}` |
@@ -344,11 +344,17 @@ If the XMLTV file is empty:
 
 **"Permission denied" writing `/data/xmltv.xml` after an upgrade:** the image runs as an unprivileged user
 (`app`, uid 10001) since this release. A data volume created by an older image belongs to root, so give it to that
-user once, then restart:
+user once, then restart. Because `docker-compose.yml` and `podman-compose.yml` set `cap_drop: [ALL]`, a plain
+`docker-compose run` / `podman-compose run` drops `CAP_CHOWN` and fails with `Operation not permitted`; add
+the needed capabilities (Docker Compose v2) or run directly against the volume:
 
 ```bash
-docker-compose run --rm --user root gracenote2xmltv chown -R app:app /data
-# Podman: podman-compose run --rm --user root gracenote2xmltv chown -R app:app /data
+# Docker Compose v2:
+docker compose run --rm --user root --cap-add CHOWN --cap-add DAC_OVERRIDE gracenote2xmltv chown -R app:app /data
+# Docker Compose v1 (no --cap-add on run), older Compose v2, or Podman — run directly against the volume
+# (find <volume> with `docker volume ls` or `podman volume ls`):
+docker run --rm --user root -v <volume>:/data gracenote2xmltv chown -R app:app /data
+podman run --rm --user root -v <volume>:/data gracenote2xmltv chown -R app:app /data
 ```
 
 **Using Docker:**

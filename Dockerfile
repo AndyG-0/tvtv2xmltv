@@ -22,11 +22,10 @@ COPY tests/fixtures/ ./tests/fixtures/
 # Install dependencies using uv (without the package itself)
 RUN uv pip install --system --no-cache requests flask python-dateutil pytz
 
-# Run as an unprivileged user. It owns /data (single-lineup output and the persisted default lineup) and /app,
-# because multi-lineup mode writes <lineup>.xml to the working directory (converter.save_to_file).
+# Run as an unprivileged user. It only owns /data (single- and multi-lineup output and the persisted default lineup).
 RUN useradd --system --uid 10001 --user-group --home-dir /app --no-create-home app \
     && mkdir -p /data \
-    && chown app:app /app /data
+    && chown app:app /data
 USER app
 
 # Expose port

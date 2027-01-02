@@ -353,19 +353,26 @@ def test_convert_multiple_lineups_waits_between_lineups(mock_config, monkeypatch
 
 
 def test_save_to_file_multiple_lineups_writes_one_file_each(mock_config, monkeypatch, tmp_path):
-    """With several lineups, each is written to <lineup_id>.xml in the cwd"""
+    """With several lineups, each is written to <lineup_id>.xml next to config.output_file"""
     monkeypatch.setattr("tvtv2xmltv.converter.time.sleep", lambda seconds: None)
-    monkeypatch.chdir(tmp_path)
+    out_dir = tmp_path / "data"
+    out_dir.mkdir()
+    cwd_dir = tmp_path / "cwd"
+    cwd_dir.mkdir()
+    monkeypatch.chdir(cwd_dir)
+    mock_config.output_file = str(out_dir / "xmltv.xml")
     mock_config.lineups = ["85142_OTA", "85142_AZ02490"]
 
     converter = TVTVConverter(mock_config)
     saved = converter.save_to_file("ignored.xml")
 
-    expected = [str(tmp_path / "85142_OTA.xml"), str(tmp_path / "85142_AZ02490.xml")]
+    expected = [str(out_dir / "85142_OTA.xml"), str(out_dir / "85142_AZ02490.xml")]
     assert saved == expected
-    assert not (tmp_path / "ignored.xml").exists()
+    assert not (out_dir / "ignored.xml").exists()
+    assert not (cwd_dir / "ignored.xml").exists()
     for lineup_id, path in zip(mock_config.lineups, expected):
-        content = (tmp_path / f"{lineup_id}.xml").read_bytes()
+        assert not (cwd_dir / f"{lineup_id}.xml").exists()
+        content = (out_dir / f"{lineup_id}.xml").read_bytes()
         assert content.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
         assert f'source-info-url="http://example.test/{lineup_id}.xml"'.encode() in content
         stats = converter.get_stats(lineup_id)
