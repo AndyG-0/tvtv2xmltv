@@ -64,15 +64,17 @@ class XMLTVServer:
         """The lineup that should be served at '/', if any (env var wins)"""
         return self.config.default_lineup or self.runtime_default_lineup
 
-    def _serve_lineup_file(self, lineup_id):
-        """Serve a single lineup's XMLTV file inline, or a 503 if not yet generated"""
+    def _lineup_filename(self, lineup_id):
+        """Return the XMLTV filename for a lineup, guessing from config before the first update"""
         # Before the first update populates `lineup_files`, guess the filename the
         # converter would use: `output_file` in single-lineup mode, `<id>.xml` in
         # multi-lineup mode (see converter.py's save_to_file()).
-        guessed_filename = (
-            self.config.output_file if len(self.config.lineups) == 1 else f"{lineup_id}.xml"
-        )
-        filename = self.lineup_files.get(lineup_id, guessed_filename)
+        guessed = self.config.output_file if len(self.config.lineups) == 1 else f"{lineup_id}.xml"
+        return self.lineup_files.get(lineup_id, guessed)
+
+    def _serve_lineup_file(self, lineup_id):
+        """Serve a single lineup's XMLTV file inline, or a 503 if not yet generated"""
+        filename = self._lineup_filename(lineup_id)
 
         if not os.path.exists(filename):
             return f"XMLTV file for lineup '{lineup_id}' not yet generated. Please wait...", 503
@@ -595,8 +597,7 @@ class XMLTVServer:
         def health():
             """Health check endpoint"""
             files_exist = all(
-                os.path.exists(self.lineup_files.get(lid, f"{lid}.xml"))
-                for lid in self.config.lineups
+                os.path.exists(self._lineup_filename(lid)) for lid in self.config.lineups
             )
 
             return jsonify(
@@ -684,7 +685,7 @@ class XMLTVServer:
                 else:
                     print(f"XMLTV files updated successfully at {self.last_update}:")
                     for lineup_id in self.config.lineups:
-                        filename = self.lineup_files.get(lineup_id, f"{lineup_id}.xml")
+                        filename = self.lineup_files[lineup_id]
                         st = self.converter.stats.get(lineup_id, {})
                         ch = st.get("channels", 0)
                         days = st.get("days", 0)
