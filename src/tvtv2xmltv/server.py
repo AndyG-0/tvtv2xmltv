@@ -66,13 +66,9 @@ class XMLTVServer:
 
     def _serve_lineup_file(self, lineup_id):
         """Serve a single lineup's XMLTV file inline, or a 503 if not yet generated"""
-        # Before the first update populates `lineup_files`, guess the filename the
-        # converter would use: `output_file` in single-lineup mode, `<id>.xml` in
-        # multi-lineup mode (see converter.py's save_to_file()).
-        guessed_filename = (
-            self.config.output_file if len(self.config.lineups) == 1 else f"{lineup_id}.xml"
-        )
-        filename = self.lineup_files.get(lineup_id, guessed_filename)
+        # Before the first update populates `lineup_files`, use the path the
+        # converter writes to (see converter.py's lineup_output_path()).
+        filename = self.lineup_files.get(lineup_id, self.converter.lineup_output_path(lineup_id))
 
         if not os.path.exists(filename):
             return f"XMLTV file for lineup '{lineup_id}' not yet generated. Please wait...", 503
@@ -595,7 +591,7 @@ class XMLTVServer:
         def health():
             """Health check endpoint"""
             files_exist = all(
-                os.path.exists(self.lineup_files.get(lid, f"{lid}.xml"))
+                os.path.exists(self.lineup_files.get(lid, self.converter.lineup_output_path(lid)))
                 for lid in self.config.lineups
             )
 
@@ -684,7 +680,9 @@ class XMLTVServer:
                 else:
                     print(f"XMLTV files updated successfully at {self.last_update}:")
                     for lineup_id in self.config.lineups:
-                        filename = self.lineup_files.get(lineup_id, f"{lineup_id}.xml")
+                        filename = self.lineup_files.get(
+                            lineup_id, self.converter.lineup_output_path(lineup_id)
+                        )
                         st = self.converter.stats.get(lineup_id, {})
                         ch = st.get("channels", 0)
                         days = st.get("days", 0)

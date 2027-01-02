@@ -28,6 +28,13 @@ services:
       - TVTV_MOCK_MODE=${GRACENOTE_MOCK_MODE:-${TVTV_MOCK_MODE:-false}}
     volumes:
       - xmltv-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
