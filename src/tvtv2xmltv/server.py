@@ -8,6 +8,7 @@ import os
 import threading
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from flask import Flask, send_file, jsonify, redirect, request
 from .converter import TVTVConverter
 from .config import Config
@@ -88,6 +89,31 @@ class XMLTVServer:
                 jsonify({"status": "unauthorized", "message": "Invalid or missing admin token"}),
                 401,
             )
+
+        return None
+
+    def _check_same_origin(self):
+        """Reject cross-site browser requests to state-changing routes (CSRF).
+
+        Browsers send ``Sec-Fetch-Site`` and/or ``Origin`` on POST requests, also over
+        plain http. Non-browser clients (curl, scripts) send neither and are allowed.
+        Returns None if allowed, or a Flask (response, status_code) tuple if denied.
+        """
+        denied = (
+            jsonify({"status": "forbidden", "message": "Cross-site request rejected"}),
+            403,
+        )
+
+        if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+            return denied
+
+        origin = request.headers.get("Origin")
+        if origin is not None:
+            # Compare host[:port] only, so a TLS-terminating proxy that forwards the
+            # Host header still matches. "null" (sandboxed/opaque origins) never matches.
+            parsed = urlsplit(origin)
+            if not parsed.netloc or parsed.netloc.lower() != request.host.lower():
+                return denied
 
         return None
 
@@ -691,7 +717,7 @@ class XMLTVServer:
         @self.app.route("/set-default/<lineup_id>", methods=["POST"])
         def set_default(lineup_id):
             """Pick which lineup is served at '/' (persisted across restarts)"""
-            auth_error = self._check_admin_token()
+            auth_error = self._check_same_origin() or self._check_admin_token()
             if auth_error is not None:
                 return auth_error
 
@@ -748,7 +774,7 @@ class XMLTVServer:
         @self.app.route("/update", methods=["POST"])
         def update():
             """Manually trigger an update"""
-            auth_error = self._check_admin_token()
+            auth_error = self._check_same_origin() or self._check_admin_token()
             if auth_error is not None:
                 return auth_error
 

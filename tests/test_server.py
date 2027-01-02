@@ -522,6 +522,48 @@ def test_update_endpoint_post_form_redirects(test_config, monkeypatch):
     assert response.headers["Location"] == "/list?refreshed=1"
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Origin": "http://evil.example"},
+        {"Origin": "http://localhost:9999"},
+        {"Origin": "null"},
+    ],
+)
+def test_cross_site_post_rejected(multi_lineup_config, monkeypatch, headers):
+    """Cross-site POSTs to /update and /set-default get 403 and change nothing"""
+    server = XMLTVServer(multi_lineup_config)
+    calls = []
+    monkeypatch.setattr(server.converter, "save_to_file", lambda: calls.append(True))
+    client = server.app.test_client()
+
+    response = client.post("/update", headers=headers)
+    assert response.status_code == 403
+    assert calls == []
+    assert server.last_update_attempt is None
+
+    response = client.post("/set-default/USA-TWO", headers=headers)
+    assert response.status_code == 403
+    assert not os.path.exists(server._default_lineup_state_path())
+    assert server.runtime_default_lineup is None
+
+
+def test_same_origin_post_allowed(multi_lineup_config, monkeypatch):
+    """The dashboard's own same-origin POSTs (Origin matches Host) still work"""
+    server = XMLTVServer(multi_lineup_config)
+    monkeypatch.setattr(server.converter, "save_to_file", lambda: ["one.xml", "two.xml"])
+    client = server.app.test_client()
+    headers = {"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"}
+
+    response = client.post("/set-default/USA-TWO", headers=headers)
+    assert response.status_code == 302
+    assert server.runtime_default_lineup == "USA-TWO"
+
+    response = client.post("/update", headers={**headers, "Accept": "application/json"})
+    assert response.status_code == 200
+
+
 def test_update_xmltv_logging_with_stats(test_config, monkeypatch, capsys):
     """_update_xmltv should log feed stats for generated files"""
     server = XMLTVServer(test_config)

@@ -315,6 +315,8 @@ tvtv2xmltv/
 - `GET /stats` - Feed statistics (returns JSON with channels, days, date ranges, programs count, and file sizes for all feeds)
 - `POST /update` - Manually trigger XMLTV update for all lineups (returns JSON with `200`/`202`/`429` for API clients, or redirects to `/list` with a status banner for browser form submissions). Accepts `X-Admin-Token` or `Authorization: Bearer <token>` when `GRACENOTE_ADMIN_TOKEN` is set.
 
+Both `POST` endpoints return `403` for browser requests from another site (a `Sec-Fetch-Site: cross-site` header, or an `Origin` whose host and port differ from the request's `Host`). Tools such as `curl` send neither header and are not affected. If you run behind a reverse proxy, it must pass the original `Host` header through.
+
 ## XMLTV Format
 
 The generated XMLTV file follows the [XMLTV DTD specification](http://wiki.xmltv.org/index.php/XMLTVFormat) and includes:
