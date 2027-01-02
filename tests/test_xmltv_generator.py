@@ -2,6 +2,8 @@
 Tests for the XMLTV generator
 """
 
+import xml.etree.ElementTree as ET
+
 import pytest
 from tvtv2xmltv.xmltv_generator import XMLTVGenerator
 
@@ -143,3 +145,55 @@ def test_escape_special_characters():
     assert "Show &amp; Movie" in result
     # The escape function escapes &, <, > but not quotes by default
     assert 'Episode with "quotes"' in result or "Episode with &quot;quotes&quot;" in result
+
+
+def test_escape_attribute_quotes_round_trip():
+    """Attribute values containing quotes must produce valid XML and round-trip cleanly"""
+    gen = XMLTVGenerator("America/New_York", stream_base_url="http://hdhr.local")
+
+    channel_number = '2.1" onclick="evil&x'
+    logo = 'https://example.com/logo.png?a=1&b="quoted"'
+    duration = '1800" extra="bad'
+    source_url = 'http://test.local/guide?x="1"&y=2'
+
+    lineup_data = [
+        {
+            "channelNumber": channel_number,
+            "stationId": 12345,
+            "stationCallSign": "WABC",
+            "logo": logo,
+        }
+    ]
+    listings_by_day = [
+        [
+            [
+                {
+                    "programId": "PR123",
+                    "title": "Test Show",
+                    "subtitle": "",
+                    "startTime": "2023-05-23T20:00:00.000Z",
+                    "duration": duration,
+                    "runTime": 30,
+                    "type": "M",
+                    "flags": [],
+                }
+            ]
+        ]
+    ]
+
+    xml_doc = gen.generate(lineup_data, listings_by_day, source_url=source_url)
+    root = ET.fromstring(xml_doc)
+
+    assert root.attrib["source-info-url"] == source_url
+
+    channel_el = root.find("channel")
+    assert channel_el is not None
+    assert channel_el.attrib["id"] == channel_number
+    assert channel_el.find("display-name").text == channel_number
+    assert channel_el.find("icon").attrib["src"] == logo
+    assert channel_el.find("url").text == f"http://hdhr.local/auto/v{channel_number}"
+
+    programme_el = root.find("programme")
+    assert programme_el is not None
+    assert programme_el.attrib["channel"] == channel_number
+    assert programme_el.attrib["duration"] == duration

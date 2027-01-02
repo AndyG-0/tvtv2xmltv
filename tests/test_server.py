@@ -81,6 +81,20 @@ def test_health_endpoint_no_file(test_config):
     assert "stats" in data
 
 
+def test_health_endpoint_single_lineup_existing_file_before_update(test_config, tmp_path):
+    """Single-lineup /health should check output_file before the first update"""
+    xml_path = tmp_path / "custom_guide.xml"
+    xml_path.write_text("<?xml version='1.0'?><tv></tv>", encoding="utf-8")
+
+    test_config.output_file = str(xml_path)
+    server = XMLTVServer(test_config)
+    client = server.app.test_client()
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.get_json()["files_exist"] is True
+
+
 def test_stats_endpoint(multi_lineup_config):
     """Test /stats endpoint returns feed statistics"""
     server = XMLTVServer(multi_lineup_config)
