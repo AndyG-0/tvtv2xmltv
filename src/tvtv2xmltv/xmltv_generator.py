@@ -7,6 +7,11 @@ from xml.sax.saxutils import escape  # nosec B406 - We're generating XML, not pa
 import pytz
 
 
+def _escape_attr(value):
+    """Escape a value for use inside a double-quoted XML attribute."""
+    return escape(str(value), {'"': "&quot;"})
+
+
 class XMLTVGenerator:
     """Generate XMLTV format from TVTV data"""
 
@@ -34,7 +39,7 @@ class XMLTVGenerator:
         # XML header
         lines.append('<?xml version="1.0" encoding="UTF-8"?>')
         lines.append(
-            f'<tv date="{start_time}" source-info-url="{escape(source_url)}" '
+            f'<tv date="{start_time}" source-info-url="{_escape_attr(source_url)}" '
             f'source-info-name="tvtv2xmltv">'
         )
 
@@ -54,18 +59,20 @@ class XMLTVGenerator:
 
     def _generate_channel(self, channel):
         """Generate channel element"""
-        channel_num = escape(str(channel["channelNumber"]))
+        raw_channel_num = str(channel["channelNumber"])
+        channel_num = escape(raw_channel_num)
+        channel_num_attr = _escape_attr(raw_channel_num)
         call_sign = escape(channel["stationCallSign"])
-        logo = escape(channel["logo"])
+        logo = _escape_attr(channel["logo"])
 
         url_part = ""
         if self.stream_base_url:
             # For HD Home Run, streams are at {base}/auto/v{channel}
-            stream_url = escape(f"{self.stream_base_url}/auto/v{channel_num}")
+            stream_url = escape(f"{self.stream_base_url}/auto/v{raw_channel_num}")
             url_part = f"<url>{stream_url}</url>"
 
         return (
-            f'<channel id="{channel_num}">'
+            f'<channel id="{channel_num_attr}">'
             f"<display-name>{channel_num}</display-name>"
             f"<display-name>{call_sign}</display-name>"
             f'<icon src="{logo}" />'
@@ -88,8 +95,8 @@ class XMLTVGenerator:
         start_str = start_dt_local.strftime("%Y%m%d%H%M%S %z")
         end_str = end_dt_local.strftime("%Y%m%d%H%M%S %z")
 
-        channel_num = escape(str(channel["channelNumber"]))
-        duration = escape(str(program["duration"]))
+        channel_num = _escape_attr(channel["channelNumber"])
+        duration = _escape_attr(program["duration"])
         title = escape(program["title"])
         subtitle = escape(program.get("subtitle", ""))
 
