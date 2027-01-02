@@ -72,7 +72,7 @@ test('Reload Feeds refreshes the feeds or reports cooldown', async ({ page, requ
     expect(secondRes.status()).toBe(429);
   } else {
     expect(updateRes.status()).toBe(429);
-    await expect(page.getByText(/updated recently/i)).toBeVisible();
+    await expect(page.getByText(/refresh was attempted recently/i)).toBeVisible();
     await expect(page).toHaveURL(/\/list\?cooldown=1/);
   }
   await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveCount(LINEUPS.length);

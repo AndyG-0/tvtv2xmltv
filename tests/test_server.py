@@ -290,7 +290,7 @@ def test_list_endpoint_status_banners(multi_lineup_config):
 
     cooldown_resp = client.get("/list?cooldown=1")
     assert cooldown_resp.status_code == 200
-    assert "updated recently" in cooldown_resp.get_data(as_text=True)
+    assert "refresh was attempted recently" in cooldown_resp.get_data(as_text=True)
 
     updating_resp = client.get("/list?updating=1")
     assert updating_resp.status_code == 200
@@ -428,8 +428,20 @@ def test_update_endpoint_error_returns_500_and_triggers_cooldown(test_config, mo
 
     second = client.post("/update", headers={"Accept": "application/json"})
     assert second.status_code == 429
-    assert second.get_json()["status"] == "cooldown"
+    second_data = second.get_json()
+    assert second_data["status"] == "cooldown"
+    assert second_data["message"] == "Update skipped; a refresh was attempted too recently"
     assert len(calls) == 1
+
+    # Browser form POST inside cooldown redirects to neutral cooldown banner
+    form_resp = client.post("/update", headers={"Accept": "text/html"})
+    assert form_resp.status_code == 302
+    assert form_resp.headers["Location"] == "/list?cooldown=1"
+    banner_resp = client.get("/list?cooldown=1")
+    assert banner_resp.status_code == 200
+    banner_body = banner_resp.get_data(as_text=True)
+    assert "refresh was attempted recently" in banner_body
+    assert "updated recently" not in banner_body
 
 
 def test_admin_token_protects_update_and_set_default(multi_lineup_config, monkeypatch):

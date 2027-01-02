@@ -141,7 +141,7 @@ class XMLTVServer:
             refreshed_alert = """
             <div class="alert-warning">
                 <span>&#9203;</span>
-                <span>Feeds were updated recently. Please wait before refreshing again.</span>
+                <span>A refresh was attempted recently. Please wait before refreshing again.</span>
             </div>
             """
         elif is_updating:
@@ -778,7 +778,7 @@ class XMLTVServer:
                 response = jsonify(
                     {
                         "status": "cooldown",
-                        "message": "Update skipped; last refresh was too recent",
+                        "message": "Update skipped; a refresh was attempted too recently",
                         "last_update": self.last_update.isoformat() if self.last_update else None,
                         "retry_after": retry_after,
                     }
