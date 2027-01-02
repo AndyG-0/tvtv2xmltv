@@ -64,6 +64,8 @@ Configure the application using environment variables (`GRACENOTE_*` is preferre
 | `GRACENOTE_DEFAULT_LINEUP` / `TVTV_DEFAULT_LINEUP` | With multiple lineups, which one is served at `/` (must be one of them). If unset, `/` shows a list until one is picked at runtime via `/list`. | unset (`85142_OTA` in `docker-compose.yml` / `.env.example`) |
 | `GRACENOTE_DAYS` / `TVTV_DAYS` | Number of days to fetch (1-14) | `8` |
 | `GRACENOTE_UPDATE_INTERVAL` / `TVTV_UPDATE_INTERVAL` | Update interval in seconds | `3600` |
+| `GRACENOTE_UPDATE_COOLDOWN` / `TVTV_UPDATE_COOLDOWN` | Minimum cooldown in seconds between manual `POST /update` refreshes (`0` disables) | `300` |
+| `GRACENOTE_ADMIN_TOKEN` / `TVTV_ADMIN_TOKEN` | Optional token required via `X-Admin-Token` or `Authorization: Bearer <token>` on `POST /update` and `POST /set-default/<lineup-id>` | unset |
 | `GRACENOTE_PORT` / `TVTV_PORT` | HTTP server port | `8080` |
 | `GRACENOTE_HOST` / `TVTV_HOST` | HTTP server host | `0.0.0.0` |
 | `GRACENOTE_OUTPUT_FILE` / `TVTV_OUTPUT_FILE` | Output file path (in multi-lineup mode, sets the directory where `<lineup>.xml` files are written) | `xmltv.xml` |
@@ -180,7 +182,7 @@ Access the XMLTV file at:
 - `http://localhost:8080/85142_OTA.xml` - Download 85142 Over-The-Air guide
 - `http://localhost:8080/list` or `http://localhost:8080/dashboard` - Web dashboard
 - `http://localhost:8080/health` - Health check endpoint
-- `http://localhost:8080/update` - Manually trigger update
+- `http://localhost:8080/update` - Manually trigger update (`POST`)
 
 ### Convert Mode
 
@@ -302,16 +304,18 @@ tvtv2xmltv/
 - `GET /list` or `GET /dashboard` - Web dashboard displaying feed statistics (channel count, days, date range, programs count, file size, last refreshed) and on-demand **Reload Feeds** button
 - `GET /health` - Health check (returns JSON with status and comprehensive feed statistics)
 - `GET /stats` - Feed statistics (returns JSON with channels, days, date range, programs count, and last refreshed)
-- `GET|POST /update` - Manually trigger XMLTV feed reload (returns JSON or redirects to `/list?refreshed=1` for browser form submissions)
+- `POST /update` - Manually trigger XMLTV feed reload (returns JSON with `200`/`202`/`429` for API clients, or redirects to `/list` with a status banner for browser form submissions). Accepts `X-Admin-Token` or `Authorization: Bearer <token>` when `GRACENOTE_ADMIN_TOKEN` is set.
 
 ### Multiple Lineup Mode
 - `GET /` - Download the default lineup's XMLTV file (if `TVTV_DEFAULT_LINEUP` is set or one was picked via `/list`); otherwise, show web dashboard (same as `/list`)
 - `GET /list` or `GET /dashboard` - Web dashboard with interactive **Reload Feeds** button, cards with full statistics for each lineup, download links, and a "Set as default" action per lineup
-- `GET /set-default/<lineup-id>` - Pick which lineup is served at `/` (persisted across restarts)
+- `POST /set-default/<lineup-id>` - Pick which lineup is served at `/` (persisted across restarts; requires admin token header when `GRACENOTE_ADMIN_TOKEN` is set)
 - `GET /<lineup-id>.xml` - Download XMLTV file for specific lineup (e.g., `/85142_OTA.xml`)
 - `GET /health` - Health check (returns JSON with status, lineup list, current default lineup, and feed statistics)
 - `GET /stats` - Feed statistics (returns JSON with channels, days, date ranges, programs count, and file sizes for all feeds)
-- `GET|POST /update` - Manually trigger XMLTV update for all lineups (returns JSON or redirects to `/list?refreshed=1`)
+- `POST /update` - Manually trigger XMLTV update for all lineups (returns JSON with `200`/`202`/`429` for API clients, or redirects to `/list` with a status banner for browser form submissions). Accepts `X-Admin-Token` or `Authorization: Bearer <token>` when `GRACENOTE_ADMIN_TOKEN` is set.
+
+Both `POST` endpoints return `403` for browser requests from another site (a `Sec-Fetch-Site: cross-site` header, or an `Origin` whose host and port differ from the request's `Host`). Tools such as `curl` send neither header and are not affected. If you run behind a reverse proxy, it must pass the original `Host` header through.
 
 ## XMLTV Format
 
